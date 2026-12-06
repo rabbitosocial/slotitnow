@@ -7,7 +7,7 @@ export const STRIPE_PRODUCTS = {
     price: 0,
     features: [
       "Public booking page",
-      "Limited event types",
+      "Limited meeting types",
       "Internal availability",
     ],
   },
@@ -17,7 +17,7 @@ export const STRIPE_PRODUCTS = {
     name: "Pro",
     price: 9.99,
     features: [
-      "Unlimited event types",
+      "Unlimited meeting types",
       "Unlimited Google Calendar integrations",
       "Double-booking prevention",
       "Remove Powered by Rabbito branding",

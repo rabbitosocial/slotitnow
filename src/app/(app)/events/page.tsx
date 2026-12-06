@@ -82,9 +82,9 @@ export default function EventTypesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["eventTypes"] });
       resetForm();
-      toast.success(editingId ? "Event type updated" : "Event type created");
+      toast.success(editingId ? "Meeting type updated" : "Meeting type created");
     },
-    onError: () => toast.error("Failed to save event type"),
+    onError: () => toast.error("Failed to save meeting type"),
   });
 
   const deleteMutation = useMutation({
@@ -94,7 +94,7 @@ export default function EventTypesPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["eventTypes"] });
-      toast.success("Event type deleted");
+      toast.success("Meeting type deleted");
     },
   });
 
@@ -133,7 +133,7 @@ export default function EventTypesPage() {
     <div>
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h2 className="text-3xl font-bold">Event Types</h2>
+          <h2 className="text-3xl font-bold">Meeting Types</h2>
           <p className="text-muted-foreground mt-1">
             Create meeting types for people to book
           </p>
@@ -144,7 +144,7 @@ export default function EventTypesPage() {
             className="bg-primary text-primary-foreground hover:opacity-90 px-4 py-2.5 rounded-lg font-medium transition flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
-            New Event Type
+            New Meeting Type
           </button>
         )}
       </div>
@@ -153,7 +153,7 @@ export default function EventTypesPage() {
       {showForm && (
         <div className="bg-card border border-border rounded-xl p-6 mb-8">
           <h3 className="text-lg font-semibold mb-4">
-            {editingId ? "Edit Event Type" : "New Event Type"}
+            {editingId ? "Edit Meeting Type" : "New Meeting Type"}
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -303,15 +303,15 @@ export default function EventTypesPage() {
       ) : eventTypes.length === 0 ? (
         <div className="text-center py-16 bg-card border border-border rounded-xl">
           <Clock className="w-12 h-12 text-muted-foreground mx-auto mb-4" />
-          <h3 className="text-lg font-semibold mb-1">No event types yet</h3>
+          <h3 className="text-lg font-semibold mb-1">No meeting types yet</h3>
           <p className="text-muted-foreground text-sm mb-4">
-            Create your first event type to start accepting bookings
+            Create your first meeting type to start accepting bookings
           </p>
           <button
             onClick={() => setShowForm(true)}
             className="bg-primary text-primary-foreground hover:opacity-90 px-5 py-2.5 rounded-lg font-medium transition"
           >
-            Create Event Type
+            Create Meeting Type
           </button>
         </div>
       ) : (
@@ -362,7 +362,7 @@ export default function EventTypesPage() {
                 </button>
                 <button
                   onClick={() => {
-                    if (confirm("Delete this event type?")) {
+                    if (confirm("Delete this meeting type?")) {
                       deleteMutation.mutate(et.id);
                     }
                   }}

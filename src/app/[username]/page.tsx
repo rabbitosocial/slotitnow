@@ -354,7 +354,7 @@ function BookingPageContent() {
             {eventTypes.length === 0 ? (
               <div className="text-center text-muted-foreground py-12">
                 <CalendarIcon className="w-10 h-10 mx-auto mb-3 opacity-50" />
-                <p>No event types available yet.</p>
+                <p>No meeting types available yet.</p>
               </div>
             ) : (
               eventTypes.map((et) => (

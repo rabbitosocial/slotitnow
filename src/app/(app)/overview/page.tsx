@@ -108,7 +108,7 @@ export default function DashboardPage() {
               <Sparkles className="w-4 h-4 text-accent" />
             </div>
             <span className="text-sm text-muted-foreground">
-              Active Event Types
+              Active Meeting Types
             </span>
           </div>
           <p className="text-2xl font-bold">{eventTypes.length}</p>
@@ -183,7 +183,7 @@ export default function DashboardPage() {
             >
               <Sparkles className="w-5 h-5 text-primary" />
               <div>
-                <p className="font-medium text-sm">Create Event Type</p>
+                <p className="font-medium text-sm">Create Meeting Type</p>
                 <p className="text-xs text-muted-foreground">
                   Set up a new meeting type for people to book
                 </p>

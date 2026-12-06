@@ -118,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
     }
 
-    // Create default event type
+    // Create default meeting type
     await setDoc(
       doc(db, "users", cred.user.uid, "eventTypes", "default-30"),
       {
