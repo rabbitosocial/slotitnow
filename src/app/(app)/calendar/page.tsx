@@ -421,6 +421,7 @@ export default function CalendarPage() {
         style={{ height: "calc(100vh - 10rem)" }}
       >
         <Calendar
+          key={`cal-${events.length}`}
           localizer={localizer}
           events={events}
           date={date}
