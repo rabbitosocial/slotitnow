@@ -1,6 +1,6 @@
 import { auth } from "@/lib/firebase";
 
-const BASE_URL = "https://us-central1-rabbito-dev.cloudfunctions.net/crm-v2";
+const BASE_URL = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
 export class ApiError extends Error {
   constructor(
@@ -40,7 +40,7 @@ async function getToken(): Promise<string | null> {
 }
 
 /**
- * Rabbito CRM API client. Requests are authenticated with the rabbito-dev
+ * Rabbito CRM API client. Requests are authenticated with the rabbito
  * Firebase ID token and carry a brandId query parameter when provided.
  */
 export async function apiClient<T>(

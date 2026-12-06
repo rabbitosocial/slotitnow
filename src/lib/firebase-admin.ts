@@ -13,12 +13,12 @@ function getAdminApp() {
     const serviceAccount = JSON.parse(serviceAccountKey) as ServiceAccount;
     return initializeApp({
       credential: cert(serviceAccount),
-      projectId: "rabbito-dev",
+      projectId: "rabbito",
     });
   }
 
   // ADC fallback (works in Firebase App Hosting)
-  return initializeApp({ projectId: "rabbito-dev" });
+  return initializeApp({ projectId: "rabbito" });
 }
 
 const adminApp = getAdminApp();
