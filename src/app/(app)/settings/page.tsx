@@ -494,91 +494,98 @@ export default function SettingsPage() {
                 <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
               </div>
             ) : (
-              <div className="space-y-2">
-                {rules.map((rule) => (
-                  <div
-                    key={rule.id}
-                    className="flex items-center gap-3 py-1"
-                  >
-                    {/* Toggle */}
-                    <button
-                      onClick={() =>
-                        updateAvailability.mutate({
-                          ruleId: rule.id,
-                          field: "enabled",
-                          value: !rule.enabled,
-                        })
-                      }
-                      className={`w-11 h-6 rounded-full relative transition shrink-0 ${
-                        rule.enabled ? "bg-primary" : "bg-muted"
-                      }`}
+              <div className="border border-border rounded-lg divide-y divide-border">
+                {/* Monday-first order: 1,2,3,4,5,6,0 */}
+                {[1, 2, 3, 4, 5, 6, 0].map((dayIndex) => {
+                  const rule = rules.find((r) => r.dayOfWeek === dayIndex);
+                  const enabled = rule?.enabled ?? false;
+                  const ruleId = rule?.id ?? `day-${dayIndex}`;
+                  return (
+                    <div
+                      key={dayIndex}
+                      className="flex items-center gap-4 px-5 py-4"
                     >
-                      <span
-                        className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                          rule.enabled ? "translate-x-5" : "translate-x-1"
+                      {/* Toggle */}
+                      <button
+                        onClick={() =>
+                          rule &&
+                          updateAvailability.mutate({
+                            ruleId,
+                            field: "enabled",
+                            value: !enabled,
+                          })
+                        }
+                        className={`w-11 h-6 rounded-full relative transition shrink-0 ${
+                          enabled ? "bg-primary" : "bg-muted"
                         }`}
-                      />
-                    </button>
+                      >
+                        <span
+                          className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
+                            enabled ? "translate-x-5" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
 
-                    {/* Day name */}
-                    <span
-                      className={`w-28 text-sm shrink-0 ${
-                        rule.enabled
-                          ? "text-foreground font-medium"
-                          : "text-muted-foreground"
-                      }`}
-                    >
-                      {DAY_NAMES[rule.dayOfWeek]}
-                    </span>
-
-                    {rule.enabled ? (
-                      <div className="flex items-center gap-2 flex-1">
-                        <select
-                          value={rule.startTime}
-                          onChange={(e) =>
-                            updateAvailability.mutate({
-                              ruleId: rule.id,
-                              field: "startTime",
-                              value: e.target.value,
-                            })
-                          }
-                          className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-                        >
-                          {TIME_OPTIONS.map((t) => (
-                            <option key={t} value={t}>
-                              {formatFn(t)}
-                            </option>
-                          ))}
-                        </select>
-                        <span className="text-muted-foreground text-sm">to</span>
-                        <select
-                          value={rule.endTime}
-                          onChange={(e) =>
-                            updateAvailability.mutate({
-                              ruleId: rule.id,
-                              field: "endTime",
-                              value: e.target.value,
-                            })
-                          }
-                          className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-                        >
-                          {TIME_OPTIONS.map((t) => (
-                            <option key={t} value={t}>
-                              {formatFn(t)}
-                            </option>
-                          ))}
-                        </select>
-                        <button className="p-1.5 hover:bg-muted rounded-lg transition ml-auto shrink-0">
-                          <Plus className="w-4 h-4 text-muted-foreground" />
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="text-sm text-muted-foreground">
-                        Unavailable
+                      {/* Day name */}
+                      <span
+                        className={`w-28 text-sm shrink-0 ${
+                          enabled
+                            ? "text-foreground font-medium"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {DAY_NAMES[dayIndex]}
                       </span>
-                    )}
-                  </div>
-                ))}
+
+                      {enabled && rule ? (
+                        <div className="flex items-center gap-3 flex-1">
+                          <select
+                            value={rule.startTime}
+                            onChange={(e) =>
+                              updateAvailability.mutate({
+                                ruleId,
+                                field: "startTime",
+                                value: e.target.value,
+                              })
+                            }
+                            className="bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                          >
+                            {TIME_OPTIONS.map((t) => (
+                              <option key={t} value={t}>
+                                {formatFn(t)}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="text-muted-foreground text-sm">to</span>
+                          <select
+                            value={rule.endTime}
+                            onChange={(e) =>
+                              updateAvailability.mutate({
+                                ruleId,
+                                field: "endTime",
+                                value: e.target.value,
+                              })
+                            }
+                            className="bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                          >
+                            {TIME_OPTIONS.map((t) => (
+                              <option key={t} value={t}>
+                                {formatFn(t)}
+                              </option>
+                            ))}
+                          </select>
+                          <button className="p-2 hover:bg-muted rounded-lg transition ml-auto shrink-0">
+                            <Plus className="w-4 h-4 text-muted-foreground" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-sm text-muted-foreground">
+                          Unavailable
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
