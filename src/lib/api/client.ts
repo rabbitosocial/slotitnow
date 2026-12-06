@@ -1,6 +1,7 @@
 import { auth } from "@/lib/firebase";
 
-const BASE_URL = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
+// Proxy through Next.js API route to avoid CORS issues with the CRM API
+const BASE_URL = typeof window !== "undefined" ? "/api/crm" : "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
 export class ApiError extends Error {
   constructor(
