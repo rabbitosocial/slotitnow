@@ -44,11 +44,15 @@ export default function LoginPage() {
       await signIn(email, password);
       router.push("/overview");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Something went wrong";
+      const msg = err instanceof Error ? err.message : "";
       if (msg.includes("user-not-found") || msg.includes("wrong-password") || msg.includes("invalid-credential")) {
-        setError("Invalid email or password");
+        setError("Invalid email or password.");
+      } else if (msg.includes("too-many-requests")) {
+        setError("Too many attempts. Please try again later.");
+      } else if (msg.includes("network-request-failed")) {
+        setError("Network error. Please check your connection and try again.");
       } else {
-        setError(msg);
+        setError("Unable to log in. Please try again.");
       }
     } finally {
       setSubmitting(false);

@@ -96,12 +96,17 @@ export default function SignupPage() {
 
       router.push("/overview");
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : "Something went wrong";
+      const msg = err instanceof Error ? err.message : "";
       if (msg.includes("email-already-in-use")) {
-        setError("An account with this email already exists");
+        setError("An account with this email already exists.");
+      } else if (msg.includes("weak-password")) {
+        setError("Password is too weak. Please choose a stronger one.");
+      } else if (msg.includes("too-many-requests")) {
+        setError("Too many attempts. Please try again later.");
+      } else if (msg.includes("network-request-failed")) {
+        setError("Network error. Please check your connection and try again.");
       } else {
-        setError(msg);
+        setError("Unable to create account. Please try again.");
       }
     } finally {
       setSubmitting(false);
