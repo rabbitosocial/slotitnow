@@ -27,8 +27,22 @@ import {
   isToday,
   isWeekend,
 } from "date-fns";
-import { Loader2, CheckCircle2 } from "lucide-react";
+import { Loader2, CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
 import { nanoid } from "nanoid";
+
+/* ------------------------------------------------------------------ */
+/*  Brand tokens                                                       */
+/* ------------------------------------------------------------------ */
+
+const INK = "#1B1B1B";           // selected / primary text
+const SECONDARY = "#4A3F35";     // secondary text
+const HINT = "#6B5A4A";          // hint / muted text
+const GOLD = "#D9A04F";          // accent / dot
+const GOLD_DARK = "#B47A26";     // "It" in footer
+const BORDER = "#EBDDC0";        // soft tan border
+const BORDER_MUTED = "#F0E8D8";  // disabled border
+const MUTED_TEXT = "#B5A48E";    // disabled / unavailable text
+const PAGE_BG = "#F8F2E6";       // page background
 
 /* ------------------------------------------------------------------ */
 /*  Constants                                                          */
@@ -79,14 +93,10 @@ function getTimezoneDisplay(tz: string): { city: string; abbr: string } {
 
 function getLocationLabel(et: EventType): string {
   switch (et.location) {
-    case "google_meet":
-      return "Video";
-    case "phone":
-      return "Phone";
-    case "in_person":
-      return "In Person";
-    default:
-      return et.customLocation || "Video";
+    case "google_meet": return "Video";
+    case "phone": return "Phone";
+    case "in_person": return "In Person";
+    default: return et.customLocation || "Video";
   }
 }
 
@@ -100,6 +110,50 @@ function getTalkNowStart(): Date {
   return result;
 }
 
+/** Compute available time slots for a given date + event type. */
+function computeSlots(
+  date: Date,
+  eventType: EventType,
+  availability: AvailabilityRule[],
+  existingBookings: Booking[],
+): DisplaySlot[] {
+  const rule = availability.find((r) => r.dayOfWeek === date.getDay());
+  if (!rule || !rule.enabled) return [];
+
+  const [startH, startM] = rule.startTime.split(":").map(Number);
+  const [endH, endM] = rule.endTime.split(":").map(Number);
+
+  const dayStart = setMinutes(setHours(date, startH), startM);
+  const dayEnd = setMinutes(setHours(date, endH), endM);
+  const duration = eventType.duration;
+  const buffer = eventType.bufferAfter || 0;
+
+  const slots: DisplaySlot[] = [];
+  let cursor = dayStart;
+
+  while (addMinutes(cursor, duration).getTime() <= dayEnd.getTime()) {
+    const slotEnd = addMinutes(cursor, duration);
+    const isPast = isBefore(cursor, new Date());
+    const hasConflict = existingBookings.some((b) => {
+      if (b.status === "cancelled") return false;
+      const bStart = b.startTime.toDate();
+      const bEnd = b.endTime.toDate();
+      return isBefore(cursor, bEnd) && isAfter(slotEnd, bStart);
+    });
+
+    slots.push({
+      start: cursor,
+      end: slotEnd,
+      label: format(cursor, "h:mm a"),
+      available: !isPast && !hasConflict,
+    });
+
+    cursor = addMinutes(cursor, duration + buffer);
+  }
+
+  return slots;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Root export                                                        */
 /* ------------------------------------------------------------------ */
@@ -108,8 +162,8 @@ export default function PublicBookingPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#F8F2E6] flex items-center justify-center">
-          <Loader2 className="w-8 h-8 animate-spin text-[#D9A04F]" />
+        <div className="min-h-screen flex items-center justify-center" style={{ background: PAGE_BG }}>
+          <Loader2 className="w-8 h-8 animate-spin" style={{ color: GOLD }} />
         </div>
       }
     >
@@ -137,7 +191,7 @@ function BookingPageContent() {
 
   /* ---- UI state ---- */
   const [selectedDuration, setSelectedDuration] = useState<number | null>(null);
-  const [selectedDate, setSelectedDate] = useState<Date>(startOfDay(new Date()));
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<DisplaySlot | null>(null);
   const [weekStart, setWeekStart] = useState(() => startOfDay(new Date()));
 
@@ -167,13 +221,11 @@ function BookingPageContent() {
       try {
         const slug = username.toLowerCase();
 
-        // 1. username match
         let usersSnap = await getDocs(
           query(collection(db, "users"), where("username", "==", slug)),
         );
         let matchedBrand: string | null = null;
 
-        // 2. brands array
         if (usersSnap.empty) {
           usersSnap = await getDocs(
             query(collection(db, "users"), where("brands", "array-contains", slug)),
@@ -181,7 +233,6 @@ function BookingPageContent() {
           if (!usersSnap.empty) matchedBrand = slug;
         }
 
-        // 3. brandId field
         if (usersSnap.empty) {
           usersSnap = await getDocs(
             query(collection(db, "users"), where("brandId", "==", slug)),
@@ -200,7 +251,7 @@ function BookingPageContent() {
         setHostProfile(profile);
         setResolvedBrandId(matchedBrand || profile.brandId || null);
 
-        // Event types — normalise field names (app may store title/isActive)
+        // Event types — normalise field names
         const etSnap = await getDocs(collection(db, "users", profile.uid, "eventTypes"));
         const ets = etSnap.docs
           .map((d) => {
@@ -220,19 +271,51 @@ function BookingPageContent() {
 
         // Availability
         const avSnap = await getDocs(collection(db, "users", profile.uid, "availability"));
-        setAvailability(
-          avSnap.docs
-            .map((d) => d.data() as AvailabilityRule)
-            .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
-        );
+        const avRules = avSnap.docs
+          .map((d) => d.data() as AvailabilityRule)
+          .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+        setAvailability(avRules);
 
-        // Existing bookings (for conflict detection)
+        // Existing bookings
         const bookSnap = await getDocs(
           query(collection(db, "bookings"), where("hostUid", "==", profile.uid)),
         );
-        setExistingBookings(
-          bookSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking),
-        );
+        const bookings = bookSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
+        setExistingBookings(bookings);
+
+        // ★ FIX 1: Auto-select the first day that actually has open times
+        const today = startOfDay(new Date());
+        let firstAvailable: Date | null = null;
+        // Pick mid duration for initial check
+        const midDuration = ets.length > 0
+          ? ets[Math.floor(ets.length / 2)]
+          : null;
+
+        for (let i = 0; i < 60; i++) {
+          const candidate = addDays(today, i);
+          const rule = avRules.find((r) => r.dayOfWeek === candidate.getDay() && r.enabled);
+          if (!rule) continue;
+          if (midDuration) {
+            const slots = computeSlots(candidate, midDuration, avRules, bookings);
+            if (slots.some((s) => s.available)) {
+              firstAvailable = candidate;
+              break;
+            }
+          } else {
+            firstAvailable = candidate;
+            break;
+          }
+        }
+
+        if (firstAvailable) {
+          setSelectedDate(firstAvailable);
+          // Ensure the week view includes that day
+          const dayOfWeek = firstAvailable.getDay();
+          // Start week on the Sunday before or on firstAvailable
+          setWeekStart(addDays(firstAvailable, -dayOfWeek));
+        } else {
+          setSelectedDate(today);
+        }
       } catch (err) {
         console.error("Failed to load booking page:", err);
         setNotFound(true);
@@ -257,7 +340,6 @@ function BookingPageContent() {
   // Auto-select middle or first duration
   useEffect(() => {
     if (durationTabs.length > 0 && selectedDuration === null) {
-      // Pick the middle tab (like 30 min in [15,30,45]), or the first
       const mid = Math.floor(durationTabs.length / 2);
       setSelectedDuration(durationTabs[mid]);
     }
@@ -280,7 +362,6 @@ function BookingPageContent() {
     const dayOfWeek = now.getDay();
     const rule = availability.find((r) => r.dayOfWeek === dayOfWeek && r.enabled);
 
-    // Check if free right now
     if (rule) {
       const [startH, startM] = rule.startTime.split(":").map(Number);
       const [endH, endM] = rule.endTime.split(":").map(Number);
@@ -300,7 +381,6 @@ function BookingPageContent() {
       }
     }
 
-    // Not free now — find next available day
     const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     for (let offset = 1; offset <= 7; offset++) {
       const futureDay = (dayOfWeek + offset) % 7;
@@ -321,8 +401,8 @@ function BookingPageContent() {
     [weekStart],
   );
 
-  // Does a date have availability?
-  const dateHasSlots = useCallback(
+  // Does a date have availability rule?
+  const dateHasRule = useCallback(
     (date: Date): boolean => {
       if (isBefore(startOfDay(date), startOfDay(new Date()))) return false;
       const rule = availability.find((r) => r.dayOfWeek === date.getDay());
@@ -331,53 +411,58 @@ function BookingPageContent() {
     [availability],
   );
 
-  // All time slots for the selected date+duration (available & unavailable)
+  // ★ FIX 3: Does a date have actual open time slots?
+  const dateHasOpenSlots = useCallback(
+    (date: Date): boolean => {
+      if (!selectedEventType) return dateHasRule(date);
+      if (!dateHasRule(date)) return false;
+      const slots = computeSlots(date, selectedEventType, availability, existingBookings);
+      return slots.some((s) => s.available);
+    },
+    [selectedEventType, availability, existingBookings, dateHasRule],
+  );
+
+  // All time slots for the selected date+duration
   const displaySlots = useMemo((): DisplaySlot[] => {
     if (!selectedDate || !selectedEventType) return [];
-
-    const rule = availability.find((r) => r.dayOfWeek === selectedDate.getDay());
-    if (!rule || !rule.enabled) return [];
-
-    const [startH, startM] = rule.startTime.split(":").map(Number);
-    const [endH, endM] = rule.endTime.split(":").map(Number);
-
-    const dayStart = setMinutes(setHours(selectedDate, startH), startM);
-    const dayEnd = setMinutes(setHours(selectedDate, endH), endM);
-    const duration = selectedEventType.duration;
-    const buffer = selectedEventType.bufferAfter || 0;
-
-    const slots: DisplaySlot[] = [];
-    let cursor = dayStart;
-
-    while (addMinutes(cursor, duration).getTime() <= dayEnd.getTime()) {
-      const slotEnd = addMinutes(cursor, duration);
-      const isPast = isBefore(cursor, new Date());
-
-      const hasConflict = existingBookings.some((b) => {
-        if (b.status === "cancelled") return false;
-        const bStart = b.startTime.toDate();
-        const bEnd = b.endTime.toDate();
-        return isBefore(cursor, bEnd) && isAfter(slotEnd, bStart);
-      });
-
-      slots.push({
-        start: cursor,
-        end: slotEnd,
-        label: format(cursor, "h:mm a"),
-        available: !isPast && !hasConflict,
-      });
-
-      cursor = addMinutes(cursor, duration + buffer);
-    }
-
-    return slots;
+    return computeSlots(selectedDate, selectedEventType, availability, existingBookings);
   }, [selectedDate, selectedEventType, availability, existingBookings]);
 
-  // Timezone display
-  const tzDisplay = useMemo(() => {
-    const tz = hostProfile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // ★ FIX 2: Next available date + first open time (for the jump button)
+  const nextAvailable = useMemo((): { date: Date; time: string } | null => {
+    if (!selectedEventType || !selectedDate) return null;
+    // If current day has open slots, no need
+    if (displaySlots.some((s) => s.available)) return null;
+
+    const today = startOfDay(new Date());
+    for (let i = 0; i < 60; i++) {
+      const candidate = addDays(today, i);
+      if (selectedDate && isSameDay(candidate, selectedDate)) continue;
+      const slots = computeSlots(candidate, selectedEventType, availability, existingBookings);
+      const firstOpen = slots.find((s) => s.available);
+      if (firstOpen) {
+        return { date: candidate, time: firstOpen.label };
+      }
+    }
+    return null;
+  }, [selectedDate, selectedEventType, availability, existingBookings, displaySlots]);
+
+  // ★ FIX 6: Guest timezone
+  const guestTz = useMemo(() => {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return getTimezoneDisplay(tz);
-  }, [hostProfile]);
+  }, []);
+
+  // Month label for week nav
+  const monthLabel = useMemo(() => {
+    const first = visibleDates[0];
+    const last = visibleDates[6];
+    if (!first || !last) return "";
+    if (format(first, "MMMM yyyy") === format(last, "MMMM yyyy")) {
+      return format(first, "MMMM yyyy");
+    }
+    return `${format(first, "MMM")} – ${format(last, "MMM yyyy")}`;
+  }, [visibleDates]);
 
   /* ---------------------------------------------------------------- */
   /*  Handlers                                                         */
@@ -410,9 +495,31 @@ function BookingPageContent() {
     setShowBookingForm(false);
   }
 
+  function handleJumpToNext() {
+    if (!nextAvailable) return;
+    const target = nextAvailable.date;
+    const dayOfWeek = target.getDay();
+    setWeekStart(addDays(target, -dayOfWeek));
+    setSelectedDate(target);
+    setSelectedSlot(null);
+    setShowBookingForm(false);
+  }
+
+  function handlePrevWeek() {
+    const prev = addDays(weekStart, -7);
+    if (!isBefore(prev, startOfDay(new Date()))) {
+      setWeekStart(prev);
+    } else {
+      setWeekStart(startOfDay(new Date()));
+    }
+  }
+
+  function handleNextWeek() {
+    setWeekStart(addDays(weekStart, 7));
+  }
+
   async function handleBook() {
     if (!hostProfile) return;
-
     const eventType = bookingMode === "now" ? shortestEventType : selectedEventType;
     if (!eventType) return;
     if (!guestName.trim() || !guestEmail.trim()) return;
@@ -465,18 +572,18 @@ function BookingPageContent() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F8F2E6] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-[#D9A04F]" />
+      <div className="min-h-screen flex items-center justify-center" style={{ background: PAGE_BG }}>
+        <Loader2 className="w-8 h-8 animate-spin" style={{ color: GOLD }} />
       </div>
     );
   }
 
   if (notFound || !hostProfile) {
     return (
-      <div className="min-h-screen bg-[#F8F2E6] flex items-center justify-center">
+      <div className="min-h-screen flex items-center justify-center" style={{ background: PAGE_BG }}>
         <div className="text-center">
-          <h1 className="text-4xl font-bold text-gray-900 mb-2">404</h1>
-          <p className="text-gray-500">This booking page doesn&apos;t exist.</p>
+          <h1 className="text-4xl font-bold mb-2" style={{ color: INK }}>404</h1>
+          <p style={{ color: HINT }}>This booking page doesn&apos;t exist.</p>
         </div>
       </div>
     );
@@ -491,25 +598,25 @@ function BookingPageContent() {
   if (booked) {
     const eventType = bookingMode === "now" ? shortestEventType : selectedEventType;
     return (
-      <div className="min-h-screen bg-[#F8F2E6] flex items-center justify-center p-4">
+      <div className="min-h-screen flex items-center justify-center p-4" style={{ background: PAGE_BG }}>
         <div className="w-full max-w-lg">
-          <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden p-8 text-center">
+          <div className="bg-white rounded-3xl shadow-sm overflow-hidden p-8 text-center" style={{ border: `1px solid ${BORDER}` }}>
             <CheckCircle2 className="w-16 h-16 text-green-500 mx-auto mb-5" />
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">You&apos;re booked!</h2>
-            <p className="text-gray-500 mb-6">
-              A confirmation will be sent to <strong>{guestEmail}</strong>
+            <h2 className="text-2xl font-bold mb-2" style={{ color: INK }}>You&apos;re booked!</h2>
+            <p className="mb-6" style={{ color: HINT }}>
+              A confirmation will be sent to <strong style={{ color: SECONDARY }}>{guestEmail}</strong>
             </p>
-            <div className="bg-[#FDFBF6] border border-[#E8E0C8] rounded-2xl p-5 inline-block text-left">
-              <p className="font-semibold text-gray-900">{eventType?.name}</p>
-              <p className="text-sm text-gray-500 mt-1">with {hostProfile.displayName}</p>
+            <div className="rounded-2xl p-5 inline-block text-left" style={{ background: "#FDFBF6", border: `1px solid ${BORDER}` }}>
+              <p className="font-semibold" style={{ color: INK }}>{eventType?.name}</p>
+              <p className="text-sm mt-1" style={{ color: HINT }}>with {hostProfile.displayName}</p>
               {bookingMode === "now" ? (
-                <p className="text-sm text-gray-500">Starting in a few minutes</p>
+                <p className="text-sm" style={{ color: HINT }}>Starting in a few minutes</p>
               ) : selectedSlot && selectedDate ? (
                 <>
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm" style={{ color: HINT }}>
                     {format(selectedDate, "EEEE, MMMM d, yyyy")}
                   </p>
-                  <p className="text-sm text-gray-500">
+                  <p className="text-sm" style={{ color: HINT }}>
                     {format(selectedSlot.start, "h:mm a")} – {format(selectedSlot.end, "h:mm a")}
                   </p>
                 </>
@@ -527,13 +634,13 @@ function BookingPageContent() {
   /* ---------------------------------------------------------------- */
 
   return (
-    <div className="min-h-screen bg-[#F8F2E6] flex items-center justify-center p-4">
+    <div className="min-h-screen flex items-center justify-center p-4" style={{ background: PAGE_BG }}>
       <div className="w-full max-w-lg">
         {/* ---- Main card ---- */}
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-3xl shadow-sm overflow-hidden" style={{ border: `1px solid ${BORDER}` }}>
 
           {/* ---- Profile header ---- */}
-          <div className="px-7 pt-7 pb-5 border-b border-gray-100">
+          <div className="px-7 pt-7 pb-5" style={{ borderBottom: `1px solid ${BORDER}` }}>
             <div className="flex items-center gap-4">
               {hostProfile.avatarUrl ? (
                 <Image
@@ -541,50 +648,58 @@ function BookingPageContent() {
                   alt={hostProfile.displayName}
                   width={64}
                   height={64}
-                  className="w-16 h-16 rounded-full object-cover border border-gray-100 shrink-0"
+                  className="w-16 h-16 rounded-full object-cover shrink-0"
+                  style={{ border: `1px solid ${BORDER}` }}
                 />
               ) : (
-                <div className="w-16 h-16 rounded-full bg-[#E8D5A8] flex items-center justify-center text-[#5C4A1E] text-xl font-bold shrink-0">
+                <div
+                  className="w-16 h-16 rounded-full flex items-center justify-center text-xl font-bold shrink-0"
+                  style={{ background: "#E8D5A8", color: "#5C4A1E" }}
+                >
                   {getInitials(hostProfile.displayName)}
                 </div>
               )}
               <div>
-                <h1 className="text-xl font-bold text-gray-900">
+                <h1 className="text-xl font-bold" style={{ color: INK }}>
                   {hostProfile.displayName}
                 </h1>
                 {hostProfile.bio && (
-                  <p className="text-gray-500 text-sm mt-0.5">{hostProfile.bio}</p>
+                  <p className="text-sm mt-0.5" style={{ color: HINT }}>{hostProfile.bio}</p>
                 )}
               </div>
             </div>
           </div>
 
           {/* ---- Body ---- */}
-          <div className="px-7 py-6 space-y-6">
+          <div className="px-7 py-6 space-y-5">
 
             {/* ---- Free-now / next-free banner ---- */}
             {shortestEventType && (
-              <div className="bg-green-50 border border-green-200 rounded-2xl px-5 py-4 flex items-center justify-between gap-4">
+              <div
+                className="rounded-2xl px-5 py-4 flex items-center justify-between gap-4"
+                style={{ background: isFreeNow ? "#ECFDF5" : "#FFFBEB", border: `1px solid ${isFreeNow ? "#BBF7D0" : "#FDE68A"}` }}
+              >
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className={`w-3 h-3 rounded-full mt-1.5 shrink-0 ${
-                    isFreeNow ? "bg-green-500" : "bg-amber-400"
-                  }`} />
+                  <div
+                    className="w-3 h-3 rounded-full mt-1.5 shrink-0"
+                    style={{ background: isFreeNow ? "#22C55E" : GOLD }}
+                  />
                   <div className="min-w-0">
                     {isFreeNow ? (
                       <>
-                        <p className="font-semibold text-green-900 leading-tight">
+                        <p className="font-semibold leading-tight" style={{ color: "#14532D" }}>
                           {firstName} is free right now
                         </p>
-                        <p className="text-sm text-green-700 mt-0.5">
+                        <p className="text-sm mt-0.5" style={{ color: "#166534" }}>
                           Start a {shortestEventType.duration} min video call in about 5 minutes
                         </p>
                       </>
                     ) : (
                       <>
-                        <p className="font-semibold text-green-900 leading-tight">
+                        <p className="font-semibold leading-tight" style={{ color: "#78350F" }}>
                           Free on {freeStatus.nextFreeDay || "next available day"}
                         </p>
-                        <p className="text-sm text-green-700 mt-0.5">
+                        <p className="text-sm mt-0.5" style={{ color: "#92400E" }}>
                           Pick a time below to book with {firstName}
                         </p>
                       </>
@@ -594,7 +709,10 @@ function BookingPageContent() {
                 {isFreeNow && (
                   <button
                     onClick={handleTalkNow}
-                    className="bg-[#2D3A2D] text-white px-5 py-2.5 rounded-full text-sm font-semibold hover:bg-[#1F291F] transition shrink-0"
+                    className="text-white px-5 py-2.5 rounded-full text-sm font-semibold transition shrink-0"
+                    style={{ background: "#2D3A2D" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "#1F291F")}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = "#2D3A2D")}
                   >
                     Talk now
                   </button>
@@ -602,26 +720,38 @@ function BookingPageContent() {
               </div>
             )}
 
-            {/* ---- "or pick a time" divider ---- */}
+            {/* ---- divider ---- */}
             <div className="flex items-center gap-4">
-              <div className="flex-1 h-px bg-gray-200" />
-              <span className="text-sm text-gray-400 whitespace-nowrap">{isFreeNow ? "or pick a time" : "pick a time"}</span>
-              <div className="flex-1 h-px bg-gray-200" />
+              <div className="flex-1 h-px" style={{ background: BORDER }} />
+              <span className="text-sm whitespace-nowrap" style={{ color: MUTED_TEXT }}>
+                {isFreeNow ? "or pick a time" : "pick a time"}
+              </span>
+              <div className="flex-1 h-px" style={{ background: BORDER }} />
             </div>
+
+            {/* ★ FIX 7: Event type info line */}
+            {selectedEventType && (
+              <div className="flex items-center justify-center gap-2 text-sm" style={{ color: HINT }}>
+                <span className="font-medium" style={{ color: SECONDARY }}>{selectedEventType.name}</span>
+                <span>·</span>
+                <span>{getLocationLabel(selectedEventType)}</span>
+              </div>
+            )}
 
             {/* ---- Duration tabs ---- */}
             {durationTabs.length > 1 && (
               <div className="flex justify-center">
-                <div className="inline-flex border border-[#D4C9A8] rounded-full p-1 gap-0.5">
+                <div className="inline-flex rounded-full p-1 gap-0.5" style={{ border: `1px solid ${BORDER}` }}>
                   {durationTabs.map((d) => (
                     <button
                       key={d}
                       onClick={() => handleDurationChange(d)}
-                      className={`px-6 py-2 rounded-full text-sm font-medium transition-colors ${
+                      className="px-6 py-2 rounded-full text-sm font-medium transition-colors"
+                      style={
                         selectedDuration === d
-                          ? "bg-gray-900 text-white shadow-sm"
-                          : "text-gray-600 hover:text-gray-900"
-                      }`}
+                          ? { background: INK, color: "#FFFFFF" }
+                          : { color: HINT }
+                      }
                     >
                       {d} min
                     </button>
@@ -630,35 +760,63 @@ function BookingPageContent() {
               </div>
             )}
 
+            {/* ★ FIX 4: Week navigation with month label */}
+            <div className="flex items-center justify-between">
+              <button
+                onClick={handlePrevWeek}
+                disabled={isBefore(weekStart, addDays(startOfDay(new Date()), 1))}
+                className="p-1.5 rounded-lg transition-colors disabled:opacity-30"
+                style={{ border: `1px solid ${BORDER}`, color: SECONDARY }}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-sm font-medium" style={{ color: SECONDARY }}>
+                {monthLabel}
+              </span>
+              <button
+                onClick={handleNextWeek}
+                className="p-1.5 rounded-lg transition-colors"
+                style={{ border: `1px solid ${BORDER}`, color: SECONDARY }}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
             {/* ---- Date row ---- */}
             <div className="grid grid-cols-7 gap-1.5">
               {visibleDates.map((date) => {
                 const today = isToday(date);
-                const weekend = isWeekend(date);
-                const hasSlots = dateHasSlots(date);
-                const isSelected = isSameDay(date, selectedDate);
+                const hasOpen = dateHasOpenSlots(date);
+                const isSelected = selectedDate ? isSameDay(date, selectedDate) : false;
 
                 return (
                   <button
                     key={date.toISOString()}
-                    onClick={() => hasSlots && handleDateChange(date)}
-                    disabled={!hasSlots}
-                    className={`flex flex-col items-center py-2.5 rounded-xl border transition-colors ${
+                    onClick={() => hasOpen && handleDateChange(date)}
+                    disabled={!hasOpen}
+                    className="flex flex-col items-center py-2.5 rounded-xl transition-colors relative"
+                    style={
                       isSelected
-                        ? "bg-gray-900 text-white border-gray-900"
-                        : weekend || !hasSlots
-                          ? "border-[#E8E0C8] text-[#C0B088] cursor-default"
-                          : "border-[#D4C9A8] text-gray-700 hover:border-gray-400 cursor-pointer"
-                    }`}
+                        ? { background: INK, color: "#FFFFFF", border: `1px solid ${INK}` }
+                        : hasOpen
+                          ? { border: `1px solid ${BORDER}`, color: SECONDARY, cursor: "pointer" }
+                          : { border: `1px solid ${BORDER_MUTED}`, color: MUTED_TEXT, cursor: "default" }
+                    }
                   >
                     <span
-                      className={`text-[11px] leading-tight mb-0.5 ${
-                        isSelected ? "text-white/80" : weekend || !hasSlots ? "text-[#C0B088]" : "text-gray-400"
-                      }`}
+                      className="text-[11px] leading-tight mb-0.5"
+                      style={{ color: isSelected ? "rgba(255,255,255,0.75)" : hasOpen ? HINT : MUTED_TEXT }}
                     >
                       {today ? "Today" : format(date, "EEE")}
                     </span>
                     <span className="font-bold text-base">{format(date, "d")}</span>
+                    {/* ★ FIX 3: Gold dot for available days */}
+                    {hasOpen && !isSelected && (
+                      <div
+                        className="absolute bottom-1.5 w-1.5 h-1.5 rounded-full"
+                        style={{ background: GOLD }}
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -676,13 +834,14 @@ function BookingPageContent() {
                       key={slot.start.toISOString()}
                       onClick={() => handleSelectSlot(slot)}
                       disabled={!slot.available}
-                      className={`py-2.5 rounded-xl border text-sm font-medium transition-colors ${
+                      className="py-2.5 rounded-xl text-sm font-medium transition-colors"
+                      style={
                         isSelected
-                          ? "bg-gray-900 text-white border-gray-900"
+                          ? { background: INK, color: "#FFFFFF", border: `1px solid ${INK}` }
                           : slot.available
-                            ? "border-[#D4C9A8] text-gray-700 hover:border-gray-500 cursor-pointer"
-                            : "border-[#E8E0C8] text-[#C0B088] line-through cursor-default"
-                      }`}
+                            ? { border: `1px solid ${BORDER}`, color: SECONDARY, cursor: "pointer" }
+                            : { border: `1px solid ${BORDER_MUTED}`, color: MUTED_TEXT, textDecoration: "line-through", cursor: "default" }
+                      }
                     >
                       {slot.label}
                     </button>
@@ -691,35 +850,51 @@ function BookingPageContent() {
               </div>
             )}
 
-            {/* no-availability notice */}
-            {displaySlots.length === 0 && selectedEventType && (
-              <p className="text-center text-gray-400 text-sm py-6">
-                No availability on this day.
-              </p>
+            {/* ★ FIX 2: Empty state with "Next available" jump */}
+            {displaySlots.length === 0 && selectedEventType && selectedDate && (
+              <div className="text-center py-4">
+                <p className="text-sm mb-3" style={{ color: HINT }}>
+                  No availability on {format(selectedDate, "EEEE")}.
+                </p>
+                {nextAvailable && (
+                  <button
+                    onClick={handleJumpToNext}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-colors"
+                    style={{ background: INK, color: "#FFFFFF" }}
+                  >
+                    Next available: {format(nextAvailable.date, "EEE, MMM d")} at {nextAvailable.time}
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
             )}
 
-            {/* ---- Timezone ---- */}
-            <p className="text-sm text-gray-500">
-              Times in {tzDisplay.city}
-              {tzDisplay.abbr ? ` (${tzDisplay.abbr})` : ""}.
+            {/* ★ FIX 6: Guest timezone */}
+            <p className="text-sm" style={{ color: HINT }}>
+              Times in {guestTz.city}
+              {guestTz.abbr ? ` (${guestTz.abbr})` : ""}.
             </p>
 
             {/* ---- Booking form (inline) ---- */}
             {showBookingForm && (
               <div
                 ref={formRef}
-                className="border border-gray-200 rounded-2xl p-6 space-y-4 animate-in fade-in slide-in-from-bottom-2"
+                className="rounded-2xl p-6 space-y-4"
+                style={{ border: `1px solid ${BORDER}` }}
               >
                 {/* header */}
                 <div className="flex items-center justify-between gap-3">
-                  <h3 className="font-bold text-lg text-gray-900 leading-tight">
+                  <h3 className="font-bold text-lg leading-tight" style={{ color: INK }}>
                     {bookingMode === "now"
                       ? `Now · ${shortestEventType?.duration || 15} min with ${firstName}`
                       : selectedSlot
                         ? `${selectedSlot.label} · ${selectedEventType?.duration || 30} min with ${firstName}`
                         : `Book with ${firstName}`}
                   </h3>
-                  <span className="bg-gray-900 text-white text-xs font-semibold px-3 py-1 rounded-full shrink-0">
+                  <span
+                    className="text-xs font-semibold px-3 py-1 rounded-full shrink-0"
+                    style={{ background: INK, color: "#FFFFFF" }}
+                  >
                     {getLocationLabel(
                       bookingMode === "now"
                         ? shortestEventType || eventTypes[0]
@@ -730,7 +905,7 @@ function BookingPageContent() {
 
                 {/* name */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-900 mb-1.5">
+                  <label className="block text-sm font-medium mb-1.5" style={{ color: INK }}>
                     Your name
                   </label>
                   <input
@@ -738,13 +913,14 @@ function BookingPageContent() {
                     value={guestName}
                     onChange={(e) => setGuestName(e.target.value)}
                     placeholder="Jane Smith"
-                    className="w-full border border-gray-200 rounded-xl px-4 py-3 text-gray-900 placeholder:text-gray-400 bg-white focus:outline-none focus:ring-2 focus:ring-[#D9A04F]/40 focus:border-[#D9A04F] transition"
+                    className="w-full rounded-xl px-4 py-3 bg-white focus:outline-none focus:ring-2 transition"
+                    style={{ border: `1px solid ${BORDER}`, color: INK, ["--tw-ring-color" as string]: `${GOLD}66` }}
                   />
                 </div>
 
                 {/* email */}
                 <div>
-                  <label className="block text-sm font-medium text-gray-900 mb-1.5">
+                  <label className="block text-sm font-medium mb-1.5" style={{ color: INK }}>
                     Email
                   </label>
                   <input
@@ -752,7 +928,8 @@ function BookingPageContent() {
                     value={guestEmail}
                     onChange={(e) => setGuestEmail(e.target.value)}
                     placeholder="jane@company.com"
-                    className="w-full border border-gray-200 rounded-xl px-4 py-3 text-gray-900 placeholder:text-gray-400 bg-white focus:outline-none focus:ring-2 focus:ring-[#D9A04F]/40 focus:border-[#D9A04F] transition"
+                    className="w-full rounded-xl px-4 py-3 bg-white focus:outline-none focus:ring-2 transition"
+                    style={{ border: `1px solid ${BORDER}`, color: INK, ["--tw-ring-color" as string]: `${GOLD}66` }}
                   />
                 </div>
 
@@ -760,13 +937,14 @@ function BookingPageContent() {
                 <button
                   onClick={() => void handleBook()}
                   disabled={submitting || !guestName.trim() || !guestEmail.trim()}
-                  className="w-full bg-gray-900 text-white py-3.5 rounded-full font-semibold hover:bg-gray-800 transition disabled:opacity-40 flex items-center justify-center gap-2"
+                  className="w-full text-white py-3.5 rounded-full font-semibold transition disabled:opacity-40 flex items-center justify-center gap-2"
+                  style={{ background: INK }}
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   {bookingMode === "now" ? "Start the call" : "Confirm booking"}
                 </button>
 
-                <p className="text-center text-xs text-gray-400">
+                <p className="text-center text-xs" style={{ color: HINT }}>
                   No account needed. You&apos;ll get an invite and a reminder.
                 </p>
               </div>
@@ -788,13 +966,28 @@ function BookingPageContent() {
 function Footer() {
   return (
     <div className="text-center mt-6 mb-4">
-      <p className="text-sm text-gray-400 inline-flex items-center gap-1.5">
-        <span className="text-base">📅</span>
-        Scheduled with{" "}
-        <a href="/" className="font-semibold text-gray-600 hover:text-gray-900 transition-colors">
-          SlotIt
-        </a>
-      </p>
+      <a href="/" className="inline-flex items-center gap-2 text-sm transition-colors group" style={{ color: HINT }}>
+        {/* SlotIt mark (inline SVG, matches /mark-light.svg) */}
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="18"
+          height="18"
+          viewBox="0 0 64 64"
+          aria-label="SlotIt"
+          className="shrink-0"
+        >
+          <rect x="8" y="12" width="48" height="44" rx="9" fill="none" stroke={INK} strokeWidth="3.5" />
+          <path d="M8 24 H56 M22 6 V16 M42 6 V16" stroke={INK} strokeWidth="3.5" strokeLinecap="round" fill="none" />
+          <rect x="16" y="29" width="32" height="6" rx="3" fill="none" stroke={INK} strokeWidth="2" opacity="0.4" />
+          <rect x="16" y="38" width="32" height="7" rx="3.5" fill={GOLD_DARK} />
+          <rect x="16" y="48" width="32" height="2" rx="1" fill={INK} opacity="0.4" />
+        </svg>
+        <span>
+          Scheduled with{" "}
+          <span className="font-semibold" style={{ color: INK }}>Slot</span>
+          <span className="font-semibold" style={{ color: GOLD_DARK }}>It</span>
+        </span>
+      </a>
     </div>
   );
 }
