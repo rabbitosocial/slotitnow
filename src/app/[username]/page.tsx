@@ -26,7 +26,7 @@ import {
   isAfter,
   isToday,
 } from "date-fns";
-import { Loader2, CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Loader2, CheckCircle2, ChevronLeft, ChevronRight, Globe } from "lucide-react";
 import { nanoid } from "nanoid";
 
 /* ------------------------------------------------------------------ */
@@ -38,11 +38,10 @@ import { nanoid } from "nanoid";
 const INK = "#1B1B1B";           // selected / primary text
 const SECONDARY = "#4A3F35";     // secondary text
 const HINT = "#6B5A4A";          // hint / muted text
-const AMBER = "#B47A26";         // available / booked accent (dots, selected slot)
-const GOLD = "#D9A04F";          // lighter accent (sparingly)
+const AMBER = "#B47A26";         // available / booked accent
 const BORDER = "#EBDDC0";        // soft tan border
 const BORDER_MUTED = "#F0E8D8";  // disabled border
-const MUTED = "#B7A68F";         // disabled / unavailable text (brown-grey, no gold)
+const MUTED = "#B7A68F";         // disabled / unavailable (brown-grey, no gold)
 const PAGE_BG = "#FFF7E6";       // warm brand cream background
 
 /* ------------------------------------------------------------------ */
@@ -53,6 +52,28 @@ const RESERVED_ROUTES = new Set([
   "calendar", "events", "settings", "availability", "billing",
   "overview", "login", "signup", "pricing", "api", "admin",
 ]);
+
+const COMMON_TIMEZONES = [
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "America/Toronto",
+  "America/Vancouver",
+  "America/Anchorage",
+  "Pacific/Honolulu",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Europe/Amsterdam",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Singapore",
+  "Asia/Tokyo",
+  "Asia/Shanghai",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+];
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -78,22 +99,24 @@ function getInitials(name: string): string {
     .slice(0, 2);
 }
 
-/** Lowercase am/pm time formatting */
+/** Lowercase am/pm time */
 function formatTime(date: Date): string {
   return format(date, "h:mm a").toLowerCase();
 }
 
-function getTimezoneDisplay(tz: string): { city: string; abbr: string } {
-  const city = tz.split("/").pop()?.replace(/_/g, " ") || tz;
+function tzCity(tz: string): string {
+  return tz.split("/").pop()?.replace(/_/g, " ") || tz;
+}
+
+function tzAbbr(tz: string): string {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: tz,
       timeZoneName: "short",
     }).formatToParts(new Date());
-    const abbrPart = parts.find((p) => p.type === "timeZoneName");
-    return { city, abbr: abbrPart?.value || "" };
+    return parts.find((p) => p.type === "timeZoneName")?.value || "";
   } catch {
-    return { city, abbr: "" };
+    return "";
   }
 }
 
@@ -106,13 +129,13 @@ function getLocationLabel(et: EventType): string {
   }
 }
 
-/** Strip duration prefix from event-type name: "30 Minute Meeting" → "Meeting" */
+/** Strip duration prefix: "30 Minute Meeting" → "Meeting" */
 function cleanEventName(name: string): string {
   const stripped = name.replace(/^\d+[\s-]*(minute|min(ute)?s?)[\s-]*/i, "").trim();
   return stripped || name;
 }
 
-/** Round up to the next 5-minute boundary, at least 5 min from now. */
+/** Round up to next 5-min boundary, at least 5 min from now. */
 function getTalkNowStart(): Date {
   const target = addMinutes(new Date(), 5);
   const m = target.getMinutes();
@@ -122,7 +145,7 @@ function getTalkNowStart(): Date {
   return result;
 }
 
-/** Compute available time slots on a clean :00/:15/:30/:45 grid. */
+/** Compute slots on a clean :00/:15/:30/:45 grid. */
 function computeSlots(
   date: Date,
   eventType: EventType,
@@ -141,13 +164,11 @@ function computeSlots(
   const bufferAfter = eventType.bufferAfter || 0;
   const bufferBefore = eventType.bufferBefore || 0;
 
-  // Snap start to next clean 15-min boundary
-  const startMin = dayStart.getMinutes();
-  if (startMin % 15 !== 0) {
-    dayStart = setMinutes(dayStart, Math.ceil(startMin / 15) * 15);
-  }
+  // Snap to next clean 15-min boundary
+  const sm = dayStart.getMinutes();
+  if (sm % 15 !== 0) dayStart = setMinutes(dayStart, Math.ceil(sm / 15) * 15);
 
-  // Step: snap duration up to nearest 15 for clean spacing
+  // Step: snap duration up to nearest 15
   const step = Math.max(15, Math.ceil(duration / 15) * 15);
 
   const slots: DisplaySlot[] = [];
@@ -157,7 +178,6 @@ function computeSlots(
     const slotEnd = addMinutes(cursor, duration);
     const isPast = isBefore(cursor, new Date());
 
-    // Check conflict: booking blocked range includes buffers
     const hasConflict = existingBookings.some((b) => {
       if (b.status === "cancelled") return false;
       const bStart = b.startTime.toDate();
@@ -181,7 +201,7 @@ function computeSlots(
 }
 
 /* ------------------------------------------------------------------ */
-/*  Root export                                                        */
+/*  Root                                                               */
 /* ------------------------------------------------------------------ */
 
 export default function PublicBookingPage() {
@@ -199,7 +219,7 @@ export default function PublicBookingPage() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Main content                                                       */
+/*  Main                                                               */
 /* ------------------------------------------------------------------ */
 
 function BookingPageContent() {
@@ -222,6 +242,10 @@ function BookingPageContent() {
   const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
   const [weekStart, setWeekStart] = useState(() => startOfDay(new Date()));
 
+  /* ---- timezone ---- */
+  const [guestTzId, setGuestTzId] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [showTzPicker, setShowTzPicker] = useState(false);
+
   /* ---- booking form ---- */
   const [showBookingForm, setShowBookingForm] = useState(false);
   const [bookingMode, setBookingMode] = useState<"now" | "scheduled">("scheduled");
@@ -230,11 +254,12 @@ function BookingPageContent() {
   const [guestNotes, setGuestNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [booked, setBooked] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const isReserved = RESERVED_ROUTES.has(username?.toLowerCase() ?? "");
 
   /* ---------------------------------------------------------------- */
-  /*  Load host data                                                   */
+  /*  Load data                                                        */
   /* ---------------------------------------------------------------- */
 
   useEffect(() => {
@@ -278,7 +303,6 @@ function BookingPageContent() {
         setHostProfile(profile);
         setResolvedBrandId(matchedBrand || profile.brandId || null);
 
-        // Event types — normalise field names
         const etSnap = await getDocs(collection(db, "users", profile.uid, "eventTypes"));
         const ets = etSnap.docs
           .map((d) => {
@@ -296,33 +320,29 @@ function BookingPageContent() {
           .filter((et) => et.active);
         setEventTypes(ets);
 
-        // Availability
         const avSnap = await getDocs(collection(db, "users", profile.uid, "availability"));
         const avRules = avSnap.docs
           .map((d) => d.data() as AvailabilityRule)
           .sort((a, b) => a.dayOfWeek - b.dayOfWeek);
         setAvailability(avRules);
 
-        // Existing bookings
         const bookSnap = await getDocs(
           query(collection(db, "bookings"), where("hostUid", "==", profile.uid)),
         );
         const bookings = bookSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
         setExistingBookings(bookings);
 
-        // Auto-select the first day with open time slots
+        // Auto-select first day with open slots
         const today = startOfDay(new Date());
         let firstAvailable: Date | null = null;
-        const midDuration = ets.length > 0
-          ? ets[Math.floor(ets.length / 2)]
-          : null;
+        const midEt = ets.length > 0 ? ets[Math.floor(ets.length / 2)] : null;
 
         for (let i = 0; i < 60; i++) {
           const candidate = addDays(today, i);
           const rule = avRules.find((r) => r.dayOfWeek === candidate.getDay() && r.enabled);
           if (!rule) continue;
-          if (midDuration) {
-            const slots = computeSlots(candidate, midDuration, avRules, bookings);
+          if (midEt) {
+            const slots = computeSlots(candidate, midEt, avRules, bookings);
             if (slots.some((s) => s.available)) {
               firstAvailable = candidate;
               break;
@@ -335,8 +355,7 @@ function BookingPageContent() {
 
         if (firstAvailable) {
           setSelectedDate(firstAvailable);
-          const dayOfWeek = firstAvailable.getDay();
-          setWeekStart(addDays(firstAvailable, -dayOfWeek));
+          setWeekStart(addDays(firstAvailable, -firstAvailable.getDay()));
         } else {
           setSelectedDate(today);
         }
@@ -352,55 +371,45 @@ function BookingPageContent() {
   }, [username, isReserved]);
 
   /* ---------------------------------------------------------------- */
-  /*  Derived / computed                                               */
+  /*  Derived                                                          */
   /* ---------------------------------------------------------------- */
 
   const durationTabs = useMemo(() => {
-    const durations = [...new Set(eventTypes.map((et) => et.duration))].sort((a, b) => a - b);
-    return durations;
+    return [...new Set(eventTypes.map((et) => et.duration))].sort((a, b) => a - b);
   }, [eventTypes]);
 
   useEffect(() => {
     if (durationTabs.length > 0 && selectedDuration === null) {
-      const mid = Math.floor(durationTabs.length / 2);
-      setSelectedDuration(durationTabs[mid]);
+      setSelectedDuration(durationTabs[Math.floor(durationTabs.length / 2)]);
     }
   }, [durationTabs, selectedDuration]);
 
-  const selectedEventType = useMemo(() => {
-    return eventTypes.find((et) => et.duration === selectedDuration) || null;
-  }, [eventTypes, selectedDuration]);
+  const selectedEventType = useMemo(
+    () => eventTypes.find((et) => et.duration === selectedDuration) || null,
+    [eventTypes, selectedDuration],
+  );
 
   const shortestEventType = useMemo(() => {
     if (eventTypes.length === 0) return null;
     return eventTypes.reduce((min, et) => (et.duration < min.duration ? et : min), eventTypes[0]);
   }, [eventTypes]);
 
-  // Check if host is free right now
+  // Free right now?
   const isFreeNow = useMemo((): boolean => {
     const now = new Date();
-    const dayOfWeek = now.getDay();
-    const rule = availability.find((r) => r.dayOfWeek === dayOfWeek && r.enabled);
+    const rule = availability.find((r) => r.dayOfWeek === now.getDay() && r.enabled);
     if (!rule) return false;
-
-    const [startH, startM] = rule.startTime.split(":").map(Number);
-    const [endH, endM] = rule.endTime.split(":").map(Number);
-    const ruleStart = setMinutes(setHours(startOfDay(now), startH), startM);
-    const ruleEnd = setMinutes(setHours(startOfDay(now), endH), endM);
-
+    const [sH, sM] = rule.startTime.split(":").map(Number);
+    const [eH, eM] = rule.endTime.split(":").map(Number);
+    const ruleStart = setMinutes(setHours(startOfDay(now), sH), sM);
+    const ruleEnd = setMinutes(setHours(startOfDay(now), eH), eM);
     if (isBefore(now, ruleStart) || isAfter(now, ruleEnd)) return false;
-
-    const hasCurrentBooking = existingBookings.some((b) => {
+    return !existingBookings.some((b) => {
       if (b.status === "cancelled") return false;
-      const bStart = b.startTime.toDate();
-      const bEnd = b.endTime.toDate();
-      return isAfter(now, bStart) && isBefore(now, bEnd);
+      return isAfter(now, b.startTime.toDate()) && isBefore(now, b.endTime.toDate());
     });
-
-    return !hasCurrentBooking;
   }, [availability, existingBookings]);
 
-  // Week dates
   const visibleDates = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
     [weekStart],
@@ -419,55 +428,39 @@ function BookingPageContent() {
     (date: Date): boolean => {
       if (!selectedEventType) return dateHasRule(date);
       if (!dateHasRule(date)) return false;
-      const slots = computeSlots(date, selectedEventType, availability, existingBookings);
-      return slots.some((s) => s.available);
+      return computeSlots(date, selectedEventType, availability, existingBookings).some((s) => s.available);
     },
     [selectedEventType, availability, existingBookings, dateHasRule],
   );
 
-  // All time slots for selected date+duration
   const displaySlots = useMemo((): DisplaySlot[] => {
     if (!selectedDate || !selectedEventType) return [];
     return computeSlots(selectedDate, selectedEventType, availability, existingBookings);
   }, [selectedDate, selectedEventType, availability, existingBookings]);
 
-  // Group into morning / afternoon
   const morningSlots = useMemo(() => displaySlots.filter((s) => s.start.getHours() < 12), [displaySlots]);
   const afternoonSlots = useMemo(() => displaySlots.filter((s) => s.start.getHours() >= 12), [displaySlots]);
 
-  // Next available date + time (for jump button when current day is empty)
   const nextAvailable = useMemo((): { date: Date; time: string } | null => {
     if (!selectedEventType || !selectedDate) return null;
     if (displaySlots.some((s) => s.available)) return null;
-
     const today = startOfDay(new Date());
     for (let i = 0; i < 60; i++) {
       const candidate = addDays(today, i);
       if (isSameDay(candidate, selectedDate)) continue;
       const slots = computeSlots(candidate, selectedEventType, availability, existingBookings);
-      const firstOpen = slots.find((s) => s.available);
-      if (firstOpen) {
-        return { date: candidate, time: firstOpen.label };
-      }
+      const first = slots.find((s) => s.available);
+      if (first) return { date: candidate, time: first.label };
     }
     return null;
   }, [selectedDate, selectedEventType, availability, existingBookings, displaySlots]);
 
-  // Guest timezone
-  const guestTz = useMemo(() => {
-    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return getTimezoneDisplay(tz);
-  }, []);
-
-  // Month label for week nav
   const monthLabel = useMemo(() => {
-    const first = visibleDates[0];
-    const last = visibleDates[6];
-    if (!first || !last) return "";
-    if (format(first, "MMMM yyyy") === format(last, "MMMM yyyy")) {
-      return format(first, "MMMM yyyy");
-    }
-    return `${format(first, "MMM")} – ${format(last, "MMM yyyy")}`;
+    const f = visibleDates[0];
+    const l = visibleDates[6];
+    if (!f || !l) return "";
+    if (format(f, "MMMM yyyy") === format(l, "MMMM yyyy")) return format(f, "MMMM yyyy");
+    return `${format(f, "MMM")} – ${format(l, "MMM yyyy")}`;
   }, [visibleDates]);
 
   /* ---------------------------------------------------------------- */
@@ -478,6 +471,7 @@ function BookingPageContent() {
     setBookingMode("now");
     setSelectedSlot(null);
     setShowBookingForm(true);
+    setFormError(null);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 100);
   }
 
@@ -486,6 +480,7 @@ function BookingPageContent() {
     setSelectedSlot(slot);
     setBookingMode("scheduled");
     setShowBookingForm(true);
+    setFormError(null);
     setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 100);
   }
 
@@ -493,67 +488,56 @@ function BookingPageContent() {
     setSelectedDuration(d);
     setSelectedSlot(null);
     setShowBookingForm(false);
+    setFormError(null);
   }
 
   function handleDateChange(date: Date) {
     setSelectedDate(date);
     setSelectedSlot(null);
     setShowBookingForm(false);
+    setFormError(null);
   }
 
   function handleJumpToNext() {
     if (!nextAvailable) return;
     const target = nextAvailable.date;
-    const dayOfWeek = target.getDay();
-    setWeekStart(addDays(target, -dayOfWeek));
+    setWeekStart(addDays(target, -target.getDay()));
     setSelectedDate(target);
     setSelectedSlot(null);
     setShowBookingForm(false);
   }
 
   function handlePrevWeek() {
-    const today = startOfDay(new Date());
-    const todayDow = today.getDay();
-    const thisWeekStart = addDays(today, -todayDow);
+    const thisWeekStart = addDays(startOfDay(new Date()), -startOfDay(new Date()).getDay());
     const prev = addDays(weekStart, -7);
     const newStart = isBefore(prev, thisWeekStart) ? thisWeekStart : prev;
     setWeekStart(newStart);
-    // Auto-select first available day in new week
     const newDates = Array.from({ length: 7 }, (_, i) => addDays(newStart, i));
     const firstAvail = newDates.find((d) => dateHasOpenSlots(d));
-    if (firstAvail) {
-      setSelectedDate(firstAvail);
-      setSelectedSlot(null);
-      setShowBookingForm(false);
-    }
+    if (firstAvail) { setSelectedDate(firstAvail); setSelectedSlot(null); setShowBookingForm(false); }
   }
 
   function handleNextWeek() {
     const newStart = addDays(weekStart, 7);
     setWeekStart(newStart);
-    // Auto-select first available day in new week
     const newDates = Array.from({ length: 7 }, (_, i) => addDays(newStart, i));
     const firstAvail = newDates.find((d) => dateHasOpenSlots(d));
-    if (firstAvail) {
-      setSelectedDate(firstAvail);
-      setSelectedSlot(null);
-      setShowBookingForm(false);
-    }
+    if (firstAvail) { setSelectedDate(firstAvail); setSelectedSlot(null); setShowBookingForm(false); }
   }
 
   async function handleBook() {
     if (!hostProfile) return;
     const eventType = bookingMode === "now" ? shortestEventType : selectedEventType;
     if (!eventType) return;
-    if (!guestName.trim() || !guestEmail.trim()) return;
+
+    if (!guestName.trim()) { setFormError("Please enter your name"); return; }
+    if (!guestEmail.trim()) { setFormError("Please enter your email"); return; }
+    setFormError(null);
 
     setSubmitting(true);
     try {
       const bookingId = nanoid(16);
-      const now = Timestamp.now();
-
-      let start: Date;
-      let end: Date;
+      let start: Date, end: Date;
 
       if (bookingMode === "now") {
         start = getTalkNowStart();
@@ -571,19 +555,19 @@ function BookingPageContent() {
         eventTypeId: eventType.id,
         guestName: guestName.trim(),
         guestEmail: guestEmail.trim(),
-        guestTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        guestTimezone: guestTzId,
         startTime: Timestamp.fromDate(start),
         endTime: Timestamp.fromDate(end),
         status: "confirmed",
         cancelToken: nanoid(32),
         notes: guestNotes.trim() || undefined,
-        createdAt: now,
+        createdAt: Timestamp.now(),
       });
 
       setBooked(true);
     } catch (err) {
       console.error("Booking failed:", err);
-      alert("Failed to book. Please try again.");
+      setFormError("Failed to book. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -617,7 +601,7 @@ function BookingPageContent() {
   const locationLabel = selectedEventType ? getLocationLabel(selectedEventType) : "";
 
   /* ---------------------------------------------------------------- */
-  /*  Success state                                                    */
+  /*  Success                                                          */
   /* ---------------------------------------------------------------- */
 
   if (booked) {
@@ -637,14 +621,9 @@ function BookingPageContent() {
               {bookingMode === "now" ? (
                 <p className="text-sm" style={{ color: HINT }}>Starting in a few minutes</p>
               ) : selectedSlot && selectedDate ? (
-                <>
-                  <p className="text-sm" style={{ color: HINT }}>
-                    {format(selectedDate, "EEEE, MMMM d, yyyy")}
-                  </p>
-                  <p className="text-sm" style={{ color: HINT }}>
-                    {formatTime(selectedSlot.start)} – {formatTime(selectedSlot.end)}
-                  </p>
-                </>
+                <p className="text-sm" style={{ color: HINT }}>
+                  {format(selectedDate, "EEE, MMM d")} · {formatTime(selectedSlot.start)} – {formatTime(selectedSlot.end)}
+                </p>
               ) : null}
             </div>
           </div>
@@ -655,7 +634,7 @@ function BookingPageContent() {
   }
 
   /* ---------------------------------------------------------------- */
-  /*  Slot grid renderer                                               */
+  /*  Slot grid                                                        */
   /* ---------------------------------------------------------------- */
 
   function renderSlotGrid(slots: DisplaySlot[], label: string) {
@@ -665,10 +644,9 @@ function BookingPageContent() {
         <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: HINT }}>
           {label}
         </p>
-        <div className="grid grid-cols-3 min-[500px]:grid-cols-4 gap-2">
+        <div className="grid grid-cols-3 min-[420px]:grid-cols-4 gap-2">
           {slots.map((slot) => {
-            const isSelected =
-              selectedSlot && slot.start.getTime() === selectedSlot.start.getTime();
+            const isSelected = selectedSlot && slot.start.getTime() === selectedSlot.start.getTime();
             const isHovered = hoveredSlot === slot.start.getTime();
 
             return (
@@ -678,23 +656,24 @@ function BookingPageContent() {
                 onMouseEnter={() => slot.available && setHoveredSlot(slot.start.getTime())}
                 onMouseLeave={() => setHoveredSlot(null)}
                 disabled={!slot.available}
-                className="py-2.5 rounded-xl text-sm font-medium transition-colors"
+                className="py-2.5 rounded-xl text-sm font-medium transition-all"
                 style={
                   isSelected
-                    ? { background: AMBER, color: INK, border: `2px solid ${AMBER}` }
+                    ? { background: AMBER, color: INK, border: `2px solid ${AMBER}`, fontWeight: 600 }
                     : slot.available
                       ? {
                           border: isHovered ? `2px solid ${AMBER}` : `1px solid ${BORDER}`,
                           color: SECONDARY,
                           cursor: "pointer",
-                          padding: isHovered ? undefined : "calc(0.625rem + 0.5px) calc(0px + 0.5px)",
+                          /* Compensate 1px→2px border shift */
+                          padding: isHovered ? undefined : "calc(0.625rem + 0.5px)",
                         }
                       : {
                           border: `1px solid ${BORDER_MUTED}`,
                           color: MUTED,
                           textDecoration: "line-through",
                           cursor: "default",
-                          padding: "calc(0.625rem + 0.5px) calc(0px + 0.5px)",
+                          padding: "calc(0.625rem + 0.5px)",
                         }
                 }
               >
@@ -708,13 +687,12 @@ function BookingPageContent() {
   }
 
   /* ---------------------------------------------------------------- */
-  /*  Main layout                                                      */
+  /*  Layout — single column                                           */
   /* ---------------------------------------------------------------- */
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4" style={{ background: PAGE_BG }}>
-      <div className="w-full max-w-lg min-[900px]:max-w-4xl">
-        {/* ---- Main card ---- */}
+      <div className="w-full max-w-lg">
         <div className="bg-white rounded-3xl shadow-sm overflow-hidden" style={{ border: `1px solid ${BORDER}` }}>
 
           {/* ---- Profile header ---- */}
@@ -751,7 +729,7 @@ function BookingPageContent() {
           {/* ---- Body ---- */}
           <div className="px-7 py-6 space-y-5">
 
-            {/* ---- Talk now banner: ONLY when free right now (green) ---- */}
+            {/* ---- Talk now: green, only when free ---- */}
             {isFreeNow && shortestEventType && (
               <div
                 className="rounded-2xl px-5 py-4 flex items-center justify-between gap-4"
@@ -764,7 +742,7 @@ function BookingPageContent() {
                       {firstName} is free right now
                     </p>
                     <p className="text-sm mt-0.5" style={{ color: "#166534" }}>
-                      Start a {shortestEventType.duration} min video call in about 5 minutes
+                      Start a {shortestEventType.duration} min video call
                     </p>
                   </div>
                 </div>
@@ -780,7 +758,7 @@ function BookingPageContent() {
               </div>
             )}
 
-            {/* ---- "or pick a time" divider: ONLY when Talk now shows ---- */}
+            {/* ---- "or pick a time" divider: only with Talk now ---- */}
             {isFreeNow && shortestEventType && (
               <div className="flex items-center gap-4">
                 <div className="flex-1 h-px" style={{ background: BORDER }} />
@@ -791,244 +769,237 @@ function BookingPageContent() {
               </div>
             )}
 
-            {/* ---- Two-column layout on desktop ---- */}
-            <div className="min-[900px]:grid min-[900px]:grid-cols-2 min-[900px]:gap-8">
+            {/* ---- Event type info + location ---- */}
+            {selectedEventType && (
+              <div className="flex items-center gap-2 text-sm" style={{ color: HINT }}>
+                <span className="font-medium" style={{ color: SECONDARY }}>
+                  {eventLabel} · {locationLabel}
+                </span>
+              </div>
+            )}
 
-              {/* ======== LEFT COLUMN: scheduling controls ======== */}
-              <div className="space-y-5">
+            {/* ---- Duration tabs ---- */}
+            {durationTabs.length > 1 && (
+              <div className="flex">
+                <div className="inline-flex rounded-full p-1 gap-0.5" style={{ border: `1px solid ${BORDER}` }}>
+                  {durationTabs.map((d) => (
+                    <button
+                      key={d}
+                      onClick={() => handleDurationChange(d)}
+                      className="px-6 py-2 rounded-full text-sm font-medium transition-colors"
+                      style={
+                        selectedDuration === d
+                          ? { background: INK, color: "#FFFFFF" }
+                          : { color: HINT }
+                      }
+                    >
+                      {d} min
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                {/* Event type info line */}
-                {selectedEventType && (
-                  <div className="flex items-center gap-2 text-sm" style={{ color: HINT }}>
-                    <span className="font-medium" style={{ color: SECONDARY }}>
-                      {eventLabel} · {locationLabel}
+            {/* ---- Week nav ---- */}
+            <div className="flex items-center justify-between">
+              <button
+                onClick={handlePrevWeek}
+                disabled={isBefore(weekStart, addDays(startOfDay(new Date()), 1))}
+                className="p-1.5 rounded-lg transition-colors"
+                style={{
+                  border: `1px solid ${BORDER}`,
+                  color: SECONDARY,
+                  opacity: isBefore(weekStart, addDays(startOfDay(new Date()), 1)) ? 0.35 : 1,
+                }}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-sm font-medium" style={{ color: SECONDARY }}>
+                {monthLabel}
+              </span>
+              <button
+                onClick={handleNextWeek}
+                className="p-1.5 rounded-lg transition-colors"
+                style={{ border: `1px solid ${BORDER}`, color: SECONDARY }}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* ---- Date row ---- */}
+            <div className="grid grid-cols-7 gap-1.5">
+              {visibleDates.map((date) => {
+                const today = isToday(date);
+                const hasOpen = dateHasOpenSlots(date);
+                const isSelected = selectedDate ? isSameDay(date, selectedDate) : false;
+                const isPast = isBefore(startOfDay(date), startOfDay(new Date()));
+
+                return (
+                  <button
+                    key={date.toISOString()}
+                    onClick={() => hasOpen && handleDateChange(date)}
+                    disabled={!hasOpen}
+                    className="flex flex-col items-center py-2.5 rounded-xl transition-colors relative"
+                    style={
+                      isSelected
+                        ? { background: INK, color: "#FFFFFF", border: `1px solid ${INK}` }
+                        : hasOpen
+                          ? { border: `1px solid ${BORDER}`, color: SECONDARY, cursor: "pointer" }
+                          : { border: `1px solid ${BORDER_MUTED}`, color: MUTED, cursor: "default", opacity: isPast ? 0.4 : 0.7 }
+                    }
+                  >
+                    <span
+                      className="text-[11px] leading-tight mb-0.5"
+                      style={{ color: isSelected ? "rgba(255,255,255,0.75)" : hasOpen ? HINT : MUTED }}
+                    >
+                      {today ? "Today" : format(date, "EEE")}
                     </span>
-                  </div>
-                )}
-
-                {/* Duration tabs */}
-                {durationTabs.length > 1 && (
-                  <div className="flex">
-                    <div className="inline-flex rounded-full p-1 gap-0.5" style={{ border: `1px solid ${BORDER}` }}>
-                      {durationTabs.map((d) => (
-                        <button
-                          key={d}
-                          onClick={() => handleDurationChange(d)}
-                          className="px-6 py-2 rounded-full text-sm font-medium transition-colors"
-                          style={
-                            selectedDuration === d
-                              ? { background: INK, color: "#FFFFFF" }
-                              : { color: HINT }
-                          }
-                        >
-                          {d} min
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Week navigation with month label */}
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={handlePrevWeek}
-                    disabled={isBefore(weekStart, addDays(startOfDay(new Date()), 1))}
-                    className="p-1.5 rounded-lg transition-colors"
-                    style={{
-                      border: `1px solid ${BORDER}`,
-                      color: SECONDARY,
-                      opacity: isBefore(weekStart, addDays(startOfDay(new Date()), 1)) ? 0.35 : 1,
-                    }}
-                  >
-                    <ChevronLeft className="w-4 h-4" />
+                    <span className="font-bold text-base">{format(date, "d")}</span>
+                    {hasOpen && !isSelected && (
+                      <div
+                        className="absolute bottom-1.5 w-1.5 h-1.5 rounded-full"
+                        style={{ background: AMBER }}
+                      />
+                    )}
                   </button>
-                  <span className="text-sm font-medium" style={{ color: SECONDARY }}>
-                    {monthLabel}
-                  </span>
+                );
+              })}
+            </div>
+
+            {/* ---- Time slots ---- */}
+            {renderSlotGrid(morningSlots, "Morning")}
+            {renderSlotGrid(afternoonSlots, "Afternoon")}
+
+            {/* ---- Empty / fully booked ---- */}
+            {((displaySlots.length === 0 && selectedEventType && selectedDate) ||
+              (displaySlots.length > 0 && !displaySlots.some((s) => s.available))) && (
+              <div className="text-center py-4">
+                <p className="text-sm mb-3" style={{ color: HINT }}>
+                  {displaySlots.length === 0
+                    ? `No availability on ${format(selectedDate!, "EEEE")}.`
+                    : `All slots are booked on ${format(selectedDate!, "EEEE")}.`}
+                </p>
+                {nextAvailable && (
                   <button
-                    onClick={handleNextWeek}
-                    className="p-1.5 rounded-lg transition-colors"
-                    style={{ border: `1px solid ${BORDER}`, color: SECONDARY }}
+                    onClick={handleJumpToNext}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-colors"
+                    style={{ background: INK, color: "#FFFFFF" }}
                   >
+                    Next available: {format(nextAvailable.date, "EEE, MMM d")} at {nextAvailable.time}
                     <ChevronRight className="w-4 h-4" />
                   </button>
+                )}
+              </div>
+            )}
+
+            {/* ---- Timezone with Change ---- */}
+            <div className="flex items-center gap-1.5 text-sm" style={{ color: HINT }}>
+              <Globe className="w-3.5 h-3.5" />
+              <span>{tzCity(guestTzId)}{tzAbbr(guestTzId) ? ` (${tzAbbr(guestTzId)})` : ""}</span>
+              <button
+                onClick={() => setShowTzPicker(!showTzPicker)}
+                className="underline underline-offset-2 transition-colors"
+                style={{ color: AMBER }}
+              >
+                Change
+              </button>
+            </div>
+
+            {showTzPicker && (
+              <select
+                value={guestTzId}
+                onChange={(e) => { setGuestTzId(e.target.value); setShowTzPicker(false); }}
+                className="w-full rounded-xl px-4 py-2.5 text-sm bg-white focus:outline-none focus:ring-2"
+                style={{ border: `1px solid ${BORDER}`, color: INK }}
+                autoFocus
+              >
+                {COMMON_TIMEZONES.map((tz) => (
+                  <option key={tz} value={tz}>
+                    {tzCity(tz)} ({tzAbbr(tz)})
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {/* ---- Booking form ---- */}
+            {showBookingForm && (
+              <div
+                ref={formRef}
+                className="rounded-2xl p-6 space-y-4"
+                style={{ border: `1px solid ${BORDER}` }}
+              >
+                {/* Summary line: "Mon, Dec 7 · 9:00 am · 30 min" */}
+                <div>
+                  <p className="font-bold text-base" style={{ color: INK }}>
+                    {bookingMode === "now"
+                      ? `Talk now · ${shortestEventType?.duration || 15} min`
+                      : selectedSlot && selectedDate
+                        ? `${format(selectedDate, "EEE, MMM d")} · ${selectedSlot.label} · ${selectedEventType?.duration || 30} min`
+                        : `Book with ${firstName}`}
+                  </p>
+                  <p className="text-sm mt-0.5" style={{ color: HINT }}>
+                    with {hostProfile.displayName} · {getLocationLabel(
+                      bookingMode === "now"
+                        ? shortestEventType || eventTypes[0]
+                        : selectedEventType || eventTypes[0],
+                    )}
+                  </p>
                 </div>
 
-                {/* Date row */}
-                <div className="grid grid-cols-7 gap-1.5">
-                  {visibleDates.map((date) => {
-                    const today = isToday(date);
-                    const hasOpen = dateHasOpenSlots(date);
-                    const isSelected = selectedDate ? isSameDay(date, selectedDate) : false;
-                    const isPast = isBefore(startOfDay(date), startOfDay(new Date()));
-
-                    return (
-                      <button
-                        key={date.toISOString()}
-                        onClick={() => hasOpen && handleDateChange(date)}
-                        disabled={!hasOpen}
-                        className="flex flex-col items-center py-2.5 rounded-xl transition-colors relative"
-                        style={
-                          isSelected
-                            ? { background: INK, color: "#FFFFFF", border: `1px solid ${INK}` }
-                            : hasOpen
-                              ? { border: `1px solid ${BORDER}`, color: SECONDARY, cursor: "pointer" }
-                              : { border: `1px solid ${BORDER_MUTED}`, color: MUTED, cursor: "default", opacity: isPast ? 0.4 : 0.7 }
-                        }
-                      >
-                        <span
-                          className="text-[11px] leading-tight mb-0.5"
-                          style={{ color: isSelected ? "rgba(255,255,255,0.75)" : hasOpen ? HINT : MUTED }}
-                        >
-                          {today ? "Today" : format(date, "EEE")}
-                        </span>
-                        <span className="font-bold text-base">{format(date, "d")}</span>
-                        {/* Amber dot for available days */}
-                        {hasOpen && !isSelected && (
-                          <div
-                            className="absolute bottom-1.5 w-1.5 h-1.5 rounded-full"
-                            style={{ background: AMBER }}
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
+                {/* name */}
+                <div>
+                  <label className="block text-sm font-medium mb-1.5" style={{ color: INK }}>
+                    Your name
+                  </label>
+                  <input
+                    type="text"
+                    value={guestName}
+                    onChange={(e) => { setGuestName(e.target.value); setFormError(null); }}
+                    placeholder="Jane Smith"
+                    className="w-full rounded-xl px-4 py-3 bg-white focus:outline-none focus:ring-2 transition"
+                    style={{ border: `1px solid ${BORDER}`, color: INK }}
+                  />
                 </div>
 
-                {/* Timezone */}
-                <p className="text-sm" style={{ color: HINT }}>
-                  Times in {guestTz.city}
-                  {guestTz.abbr ? ` (${guestTz.abbr})` : ""}
+                {/* email */}
+                <div>
+                  <label className="block text-sm font-medium mb-1.5" style={{ color: INK }}>
+                    Email
+                  </label>
+                  <input
+                    type="email"
+                    value={guestEmail}
+                    onChange={(e) => { setGuestEmail(e.target.value); setFormError(null); }}
+                    placeholder="jane@company.com"
+                    className="w-full rounded-xl px-4 py-3 bg-white focus:outline-none focus:ring-2 transition"
+                    style={{ border: `1px solid ${BORDER}`, color: INK }}
+                  />
+                </div>
+
+                {/* inline error */}
+                {formError && (
+                  <p className="text-sm text-center" style={{ color: "#B91C1C" }}>{formError}</p>
+                )}
+
+                {/* submit — "Slot it in" */}
+                <button
+                  onClick={() => void handleBook()}
+                  disabled={submitting}
+                  className="w-full text-white py-3.5 rounded-full font-semibold transition disabled:opacity-50 flex items-center justify-center gap-2"
+                  style={{ background: INK }}
+                >
+                  {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {bookingMode === "now" ? "Start the call" : "Slot it in"}
+                </button>
+
+                <p className="text-center text-xs" style={{ color: HINT }}>
+                  No account needed. You&apos;ll get an invite and a reminder.
                 </p>
               </div>
-
-              {/* ======== RIGHT COLUMN: time slots + booking form ======== */}
-              <div className="space-y-5 mt-5 min-[900px]:mt-0">
-
-                {/* Morning slots */}
-                {renderSlotGrid(morningSlots, "Morning")}
-
-                {/* Afternoon slots */}
-                {renderSlotGrid(afternoonSlots, "Afternoon")}
-
-                {/* Empty state with "Next available" jump */}
-                {displaySlots.length === 0 && selectedEventType && selectedDate && (
-                  <div className="text-center py-4">
-                    <p className="text-sm mb-3" style={{ color: HINT }}>
-                      No availability on {format(selectedDate, "EEEE")}.
-                    </p>
-                    {nextAvailable && (
-                      <button
-                        onClick={handleJumpToNext}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-colors"
-                        style={{ background: INK, color: "#FFFFFF" }}
-                      >
-                        Next available: {format(nextAvailable.date, "EEE, MMM d")} at {nextAvailable.time}
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* No morning or afternoon but displaySlots exist and all unavailable */}
-                {displaySlots.length > 0 && !displaySlots.some((s) => s.available) && (
-                  <div className="text-center py-4">
-                    <p className="text-sm mb-3" style={{ color: HINT }}>
-                      All slots are booked on {format(selectedDate!, "EEEE")}.
-                    </p>
-                    {nextAvailable && (
-                      <button
-                        onClick={handleJumpToNext}
-                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-semibold transition-colors"
-                        style={{ background: INK, color: "#FFFFFF" }}
-                      >
-                        Next available: {format(nextAvailable.date, "EEE, MMM d")} at {nextAvailable.time}
-                        <ChevronRight className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* ---- Booking form (inline) ---- */}
-                {showBookingForm && (
-                  <div
-                    ref={formRef}
-                    className="rounded-2xl p-6 space-y-4"
-                    style={{ border: `1px solid ${BORDER}` }}
-                  >
-                    {/* header */}
-                    <div className="flex items-center justify-between gap-3">
-                      <h3 className="font-bold text-lg leading-tight" style={{ color: INK }}>
-                        {bookingMode === "now"
-                          ? `Now · ${shortestEventType?.duration || 15} min with ${firstName}`
-                          : selectedSlot
-                            ? `${selectedSlot.label} · ${selectedEventType?.duration || 30} min`
-                            : `Book with ${firstName}`}
-                      </h3>
-                      <span
-                        className="text-xs font-semibold px-3 py-1 rounded-full shrink-0"
-                        style={{ background: INK, color: "#FFFFFF" }}
-                      >
-                        {getLocationLabel(
-                          bookingMode === "now"
-                            ? shortestEventType || eventTypes[0]
-                            : selectedEventType || eventTypes[0],
-                        )}
-                      </span>
-                    </div>
-
-                    {/* name */}
-                    <div>
-                      <label className="block text-sm font-medium mb-1.5" style={{ color: INK }}>
-                        Your name
-                      </label>
-                      <input
-                        type="text"
-                        value={guestName}
-                        onChange={(e) => setGuestName(e.target.value)}
-                        placeholder="Jane Smith"
-                        className="w-full rounded-xl px-4 py-3 bg-white focus:outline-none focus:ring-2 transition"
-                        style={{ border: `1px solid ${BORDER}`, color: INK }}
-                      />
-                    </div>
-
-                    {/* email */}
-                    <div>
-                      <label className="block text-sm font-medium mb-1.5" style={{ color: INK }}>
-                        Email
-                      </label>
-                      <input
-                        type="email"
-                        value={guestEmail}
-                        onChange={(e) => setGuestEmail(e.target.value)}
-                        placeholder="jane@company.com"
-                        className="w-full rounded-xl px-4 py-3 bg-white focus:outline-none focus:ring-2 transition"
-                        style={{ border: `1px solid ${BORDER}`, color: INK }}
-                      />
-                    </div>
-
-                    {/* submit */}
-                    <button
-                      onClick={() => void handleBook()}
-                      disabled={submitting || !guestName.trim() || !guestEmail.trim()}
-                      className="w-full text-white py-3.5 rounded-full font-semibold transition disabled:opacity-40 flex items-center justify-center gap-2"
-                      style={{ background: INK }}
-                    >
-                      {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                      {bookingMode === "now" ? "Start the call" : "Confirm booking"}
-                    </button>
-
-                    <p className="text-center text-xs" style={{ color: HINT }}>
-                      No account needed. You&apos;ll get an invite and a reminder.
-                    </p>
-                  </div>
-                )}
-              </div>
-            </div>
+            )}
           </div>
         </div>
 
-        {/* ---- SlotIt footer ---- */}
         <Footer />
       </div>
     </div>
@@ -1042,7 +1013,7 @@ function BookingPageContent() {
 function Footer() {
   return (
     <div className="text-center mt-6 mb-4">
-      <a href="/" className="inline-flex items-center gap-2 text-sm transition-colors group" style={{ color: HINT }}>
+      <a href="/" className="inline-flex items-center gap-2 text-sm transition-colors" style={{ color: HINT }}>
         <svg
           xmlns="http://www.w3.org/2000/svg"
           width="18"
