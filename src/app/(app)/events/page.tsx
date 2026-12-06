@@ -123,8 +123,9 @@ export default function EventTypesPage() {
   }
 
   function copyLink(eventSlug: string) {
+    const bookingSlug = profile?.brandId || profile?.username;
     navigator.clipboard.writeText(
-      `https://slotitnow.com/${profile?.username}/${eventSlug}`
+      `https://slotitnow.com/${bookingSlug}/${eventSlug}`
     );
     toast.success("Booking link copied!");
   }
@@ -179,7 +180,7 @@ export default function EventTypesPage() {
               </label>
               <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-accent">
                 <span className="text-muted-foreground text-sm pl-3 select-none">
-                  /{profile?.username}/
+                  /{profile?.brandId || profile?.username}/
                 </span>
                 <input
                   type="text"
@@ -344,7 +345,7 @@ export default function EventTypesPage() {
                     <Copy className="w-3 h-3" /> Copy link
                   </button>
                   <a
-                    href={`/${profile?.username}/${et.slug}`}
+                    href={`/${profile?.brandId || profile?.username}/${et.slug}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
