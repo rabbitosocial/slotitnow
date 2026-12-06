@@ -113,7 +113,7 @@ export default function SettingsPage() {
         </p>
       </div>
 
-      <div className="bg-card border border-border rounded-xl p-6 max-w-2xl space-y-5">
+      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
         {/* Avatar */}
         <div>
           <label className="block text-sm font-medium mb-3">
@@ -259,7 +259,7 @@ export default function SettingsPage() {
 
       {/* Connected Accounts */}
       {profile?.brands && profile.brands.length > 0 && (
-        <div className="bg-card border border-border rounded-xl p-6 max-w-2xl mt-6">
+        <div className="bg-card border border-border rounded-xl p-6 mt-6">
           <h3 className="text-lg font-semibold mb-1">Connected Accounts</h3>
           <p className="text-sm text-muted-foreground mb-4">
             Each account has its own booking page. Bookings go to that account&apos;s calendar.
