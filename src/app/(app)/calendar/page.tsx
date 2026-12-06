@@ -19,16 +19,8 @@ import {
   Plus,
   CalendarPlus,
 } from "lucide-react";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  Timestamp,
-} from "firebase/firestore";
-import { db } from "@/lib/firestore";
-import type { Booking } from "@/lib/types";
 import { getGoogleCalendarAuthUrl } from "@/lib/api/google-calendar";
+import { listMeetings, type Meeting } from "@/lib/api/meetings";
 import { EventEditorModal } from "@/components/meetings/EventEditorModal";
 import { toast } from "sonner";
 import "react-big-calendar/lib/css/react-big-calendar.css";
@@ -56,6 +48,7 @@ interface CalendarEvent {
   end: Date;
   status: string;
   guestEmail: string;
+  calendarColor?: string;
 }
 
 export default function CalendarPage() {
@@ -70,32 +63,36 @@ export default function CalendarPage() {
   const [editorEnd, setEditorEnd] = useState<Date | null>(null);
   const [connectingCalendar, setConnectingCalendar] = useState(false);
 
-  // TODO: Wire to Rabbito meetings API once brandId flow is ready.
-  // For now, use Firestore bookings as fallback.
-  const { data: bookings = [], isLoading } = useQuery({
-    queryKey: ["bookings", "calendar", profile?.uid],
-    enabled: !!profile?.uid,
+  // Fetch meetings from Rabbito CRM API
+  const { data: meetings = [], isLoading } = useQuery({
+    queryKey: ["meetings", "calendar", profile?.brandId, date.getFullYear(), date.getMonth()],
+    enabled: !!profile?.brandId,
     queryFn: async () => {
-      const q = query(
-        collection(db, "bookings"),
-        where("hostUid", "==", profile!.uid)
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
+      // Fetch a wide range around the current view
+      const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
+      const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
+      const res = await listMeetings({
+        brandId: profile!.brandId!,
+        from: from.toISOString(),
+        to: to.toISOString(),
+        limit: 200,
+      });
+      return res.data;
     },
   });
 
   const events: CalendarEvent[] = useMemo(
     () =>
-      bookings.map((b) => ({
-        id: b.id,
-        title: `${b.guestName}`,
-        start: b.startTime.toDate(),
-        end: b.endTime.toDate(),
-        status: b.status,
-        guestEmail: b.guestEmail,
+      meetings.map((m: Meeting) => ({
+        id: m.meetingId,
+        title: m.title || m.guestName || "Meeting",
+        start: new Date(m.startTime),
+        end: m.endTime ? new Date(m.endTime) : new Date(new Date(m.startTime).getTime() + 30 * 60000),
+        status: m.status === "canceled" ? "cancelled" : "confirmed",
+        guestEmail: m.guestEmail || "",
+        calendarColor: m.calendarColor,
       })),
-    [bookings]
+    [meetings]
   );
 
   const eventPropGetter = useCallback(
