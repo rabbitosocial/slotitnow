@@ -18,8 +18,9 @@ import {
   Loader2,
   Plus,
   CalendarPlus,
+  RefreshCw,
 } from "lucide-react";
-import { getGoogleCalendarAuthUrl } from "@/lib/api/google-calendar";
+import { getGoogleCalendarAuthUrl, syncGoogleCalendar } from "@/lib/api/google-calendar";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
 import { EventEditorModal } from "@/components/meetings/EventEditorModal";
 import { toast } from "sonner";
@@ -62,6 +63,7 @@ export default function CalendarPage() {
   const [editorStart, setEditorStart] = useState<Date | null>(null);
   const [editorEnd, setEditorEnd] = useState<Date | null>(null);
   const [connectingCalendar, setConnectingCalendar] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   // All brand IDs the user has access to
   const brandIds = profile?.brands?.length
@@ -108,8 +110,14 @@ export default function CalendarPage() {
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
       style: {
-        backgroundColor: EVENT_COLORS[event.status] || "#E39C43",
+        backgroundColor:
+          event.status === "cancelled"
+            ? EVENT_COLORS.cancelled
+            : event.calendarColor || EVENT_COLORS[event.status] || "#E39C43",
         color: "#fff",
+        borderRadius: "4px",
+        border: "none",
+        fontSize: "0.8rem",
       },
     }),
     []
@@ -153,6 +161,23 @@ export default function CalendarPage() {
     }
   }
 
+  // Sync all connected Google Calendars
+  async function handleSyncCalendars() {
+    setSyncing(true);
+    try {
+      const syncs = brandIds.map((brandId) =>
+        syncGoogleCalendar({ brandId }).catch(() => null)
+      );
+      await Promise.all(syncs);
+      await queryClient.invalidateQueries({ queryKey: ["meetings", "calendar"] });
+      toast.success("Calendars synced");
+    } catch {
+      toast.error("Failed to sync calendars");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   if (isLoading) {
     return (
       <div className="flex justify-center py-16">
@@ -168,6 +193,19 @@ export default function CalendarPage() {
           <h2 className="text-2xl font-bold">Calendar</h2>
         </div>
         <div className="flex gap-3 items-center flex-wrap">
+          {/* Sync Calendars button */}
+          <button
+            onClick={() => void handleSyncCalendars()}
+            disabled={syncing}
+            className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg border border-border hover:bg-muted transition disabled:opacity-50"
+          >
+            {syncing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            Sync
+          </button>
           {/* Connect Calendar button */}
           <button
             onClick={() => void handleConnectCalendar()}
