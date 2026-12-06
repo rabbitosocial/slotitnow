@@ -274,28 +274,46 @@ function BookingPageContent() {
     return eventTypes.reduce((min, et) => (et.duration < min.duration ? et : min), eventTypes[0]);
   }, [eventTypes]);
 
-  // Check if host is free right now
-  const isFreeNow = useMemo(() => {
+  // Check if host is free right now, or find next free day
+  const freeStatus = useMemo((): { freeNow: boolean; nextFreeDay: string | null } => {
     const now = new Date();
     const dayOfWeek = now.getDay();
     const rule = availability.find((r) => r.dayOfWeek === dayOfWeek && r.enabled);
-    if (!rule) return false;
 
-    const [startH, startM] = rule.startTime.split(":").map(Number);
-    const [endH, endM] = rule.endTime.split(":").map(Number);
-    const ruleStart = setMinutes(setHours(startOfDay(now), startH), startM);
-    const ruleEnd = setMinutes(setHours(startOfDay(now), endH), endM);
+    // Check if free right now
+    if (rule) {
+      const [startH, startM] = rule.startTime.split(":").map(Number);
+      const [endH, endM] = rule.endTime.split(":").map(Number);
+      const ruleStart = setMinutes(setHours(startOfDay(now), startH), startM);
+      const ruleEnd = setMinutes(setHours(startOfDay(now), endH), endM);
 
-    if (isBefore(now, ruleStart) || isAfter(now, ruleEnd)) return false;
+      if (!isBefore(now, ruleStart) && !isAfter(now, ruleEnd)) {
+        const hasCurrentBooking = existingBookings.some((b) => {
+          if (b.status === "cancelled") return false;
+          const bStart = b.startTime.toDate();
+          const bEnd = b.endTime.toDate();
+          return isAfter(now, bStart) && isBefore(now, bEnd);
+        });
+        if (!hasCurrentBooking) {
+          return { freeNow: true, nextFreeDay: null };
+        }
+      }
+    }
 
-    // No current booking
-    return !existingBookings.some((b) => {
-      if (b.status === "cancelled") return false;
-      const bStart = b.startTime.toDate();
-      const bEnd = b.endTime.toDate();
-      return isAfter(now, bStart) && isBefore(now, bEnd);
-    });
+    // Not free now — find next available day
+    const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    for (let offset = 1; offset <= 7; offset++) {
+      const futureDay = (dayOfWeek + offset) % 7;
+      const futureRule = availability.find((r) => r.dayOfWeek === futureDay && r.enabled);
+      if (futureRule) {
+        return { freeNow: false, nextFreeDay: dayNames[futureDay] };
+      }
+    }
+
+    return { freeNow: false, nextFreeDay: null };
   }, [availability, existingBookings]);
+
+  const isFreeNow = freeStatus.freeNow;
 
   // Week dates
   const visibleDates = useMemo(
@@ -544,37 +562,52 @@ function BookingPageContent() {
           {/* ---- Body ---- */}
           <div className="px-7 py-6 space-y-6">
 
-            {/* ---- Free-now banner ---- */}
-            {isFreeNow && shortestEventType && (
+            {/* ---- Free-now / next-free banner ---- */}
+            {shortestEventType && (
               <div className="bg-green-50 border border-green-200 rounded-2xl px-5 py-4 flex items-center justify-between gap-4">
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-3 h-3 bg-green-500 rounded-full mt-1.5 shrink-0" />
+                  <div className={`w-3 h-3 rounded-full mt-1.5 shrink-0 ${
+                    isFreeNow ? "bg-green-500" : "bg-amber-400"
+                  }`} />
                   <div className="min-w-0">
-                    <p className="font-semibold text-green-900 leading-tight">
-                      {firstName} is free right now
-                    </p>
-                    <p className="text-sm text-green-700 mt-0.5">
-                      Start a {shortestEventType.duration} min video call in about 5 minutes
-                    </p>
+                    {isFreeNow ? (
+                      <>
+                        <p className="font-semibold text-green-900 leading-tight">
+                          {firstName} is free right now
+                        </p>
+                        <p className="text-sm text-green-700 mt-0.5">
+                          Start a {shortestEventType.duration} min video call in about 5 minutes
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="font-semibold text-green-900 leading-tight">
+                          Free on {freeStatus.nextFreeDay || "next available day"}
+                        </p>
+                        <p className="text-sm text-green-700 mt-0.5">
+                          Pick a time below to book with {firstName}
+                        </p>
+                      </>
+                    )}
                   </div>
                 </div>
-                <button
-                  onClick={handleTalkNow}
-                  className="bg-[#2D3A2D] text-white px-5 py-2.5 rounded-full text-sm font-semibold hover:bg-[#1F291F] transition shrink-0"
-                >
-                  Talk now
-                </button>
+                {isFreeNow && (
+                  <button
+                    onClick={handleTalkNow}
+                    className="bg-[#2D3A2D] text-white px-5 py-2.5 rounded-full text-sm font-semibold hover:bg-[#1F291F] transition shrink-0"
+                  >
+                    Talk now
+                  </button>
+                )}
               </div>
             )}
 
             {/* ---- "or pick a time" divider ---- */}
-            {isFreeNow && (
-              <div className="flex items-center gap-4">
-                <div className="flex-1 h-px bg-gray-200" />
-                <span className="text-sm text-gray-400 whitespace-nowrap">or pick a time</span>
-                <div className="flex-1 h-px bg-gray-200" />
-              </div>
-            )}
+            <div className="flex items-center gap-4">
+              <div className="flex-1 h-px bg-gray-200" />
+              <span className="text-sm text-gray-400 whitespace-nowrap">{isFreeNow ? "or pick a time" : "pick a time"}</span>
+              <div className="flex-1 h-px bg-gray-200" />
+            </div>
 
             {/* ---- Duration tabs ---- */}
             {durationTabs.length > 1 && (
@@ -668,10 +701,7 @@ function BookingPageContent() {
             {/* ---- Timezone ---- */}
             <p className="text-sm text-gray-500">
               Times in {tzDisplay.city}
-              {tzDisplay.abbr ? ` (${tzDisplay.abbr})` : ""}.{" "}
-              <button className="underline hover:text-gray-700 transition-colors">
-                Change
-              </button>
+              {tzDisplay.abbr ? ` (${tzDisplay.abbr})` : ""}.
             </p>
 
             {/* ---- Booking form (inline) ---- */}
