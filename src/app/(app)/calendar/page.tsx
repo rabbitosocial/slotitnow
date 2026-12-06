@@ -9,6 +9,7 @@ import {
   type View,
   Views,
   type SlotInfo,
+  type ToolbarProps,
 } from "react-big-calendar";
 import { format, parse, startOfWeek, getDay } from "date-fns";
 import { enUS } from "date-fns/locale";
@@ -40,7 +41,7 @@ import "./calendar-theme.css";
 const localizer = dateFnsLocalizer({
   format,
   parse,
-  startOfWeek: () => startOfWeek(new Date(), { weekStartsOn: 0 }),
+  startOfWeek: (date: Date) => startOfWeek(date, { weekStartsOn: 0 }),
   getDay,
   locales: { "en-US": enUS },
 });
@@ -141,6 +142,16 @@ export default function CalendarPage() {
         (b) => `${b.brand}:${b.count}${b.error ? `(ERR:${b.error.substring(0, 50)})` : ""}`
       );
       console.log(`[Calendar] queryFn result: brands=[${debugParts.join(", ")}] total=${allMeetings.length}`);
+      if (allMeetings.length > 0) {
+        const sample = allMeetings[0];
+        console.log('[Calendar] sample meeting from API:', JSON.stringify({
+          meetingId: sample.meetingId,
+          title: sample.title,
+          startTime: sample.startTime,
+          startTimeType: typeof sample.startTime,
+          endTime: sample.endTime,
+        }));
+      }
       return allMeetings;
     },
   });
@@ -148,37 +159,6 @@ export default function CalendarPage() {
   // Only block on CRM meetings loading — bookings query may fail
   // (e.g. missing Firestore index) and shouldn't hold up the page
   const isLoading = loadingMeetings;
-
-  // --- DEBUG: hard-coded test events to verify month-view rendering ---
-  const testEvents: CalendarEvent[] = useMemo(() => [
-    {
-      id: "test-1",
-      title: "TEST: Morning Standup",
-      start: new Date(2026, 11, 6, 9, 0),
-      end: new Date(2026, 11, 6, 9, 30),
-      status: "confirmed",
-      guestEmail: "test@example.com",
-      source: "crm" as const,
-    },
-    {
-      id: "test-2",
-      title: "TEST: Afternoon Meeting",
-      start: new Date(2026, 11, 6, 14, 0),
-      end: new Date(2026, 11, 6, 15, 0),
-      status: "confirmed",
-      guestEmail: "test@example.com",
-      source: "crm" as const,
-    },
-    {
-      id: "test-3",
-      title: "TEST: Dec 10 Event",
-      start: new Date(2026, 11, 10, 11, 0),
-      end: new Date(2026, 11, 10, 12, 0),
-      status: "confirmed",
-      guestEmail: "test@example.com",
-      source: "crm" as const,
-    },
-  ], []);
 
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
@@ -242,10 +222,19 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id)
     );
 
-    const allEvents = [...testEvents, ...slotitEvents, ...dedupedCrm];
-    console.log(`[Calendar] events: ${testEvents.length} test + ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${allEvents.length} total`);
+    const allEvents = [...slotitEvents, ...dedupedCrm];
+    console.log(`[Calendar] events: ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${allEvents.length} total`);
+    if (dedupedCrm.length > 0) {
+      console.log('[Calendar] sample CRM event:', JSON.stringify({
+        id: dedupedCrm[0].id,
+        title: dedupedCrm[0].title,
+        start: dedupedCrm[0].start.toISOString(),
+        end: dedupedCrm[0].end.toISOString(),
+        startValid: !isNaN(dedupedCrm[0].start.getTime()),
+      }));
+    }
     return allEvents;
-  }, [testEvents, firestoreBookings, crmMeetings]);
+  }, [firestoreBookings, crmMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
@@ -320,6 +309,60 @@ export default function CalendarPage() {
     }
   }
 
+  // Stable toolbar component — avoids re-creating on every render
+  const calendarComponents = useMemo(
+    () => ({
+      toolbar: (props: ToolbarProps<CalendarEvent, object>) => (
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => props.onNavigate("TODAY")}
+              className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition"
+            >
+              Today
+            </button>
+            <button
+              onClick={() => props.onNavigate("PREV")}
+              className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => props.onNavigate("NEXT")}
+              className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-semibold">{props.label}</span>
+            {events.length > 0 && (
+              <span className="text-xs text-muted-foreground font-normal">
+                ({events.length})
+              </span>
+            )}
+          </div>
+          <div className="flex gap-1">
+            {(["month", "week", "day", "agenda"] as View[]).map((v) => (
+              <button
+                key={v}
+                onClick={() => props.onView(v)}
+                className={`text-sm px-3 py-1.5 rounded-lg border transition capitalize ${
+                  view === v
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : "border-border hover:bg-muted"
+                }`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        </div>
+      ),
+    }),
+    [events.length, view],
+  );
+
   if (isLoading) {
     return (
       <div className="flex justify-center py-16">
@@ -332,15 +375,7 @@ export default function CalendarPage() {
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
-      {/* DEBUG BANNER — remove after fixing */}
-      <div className="bg-yellow-900/80 text-yellow-100 text-xs font-mono px-3 py-1.5 rounded mb-2 flex flex-wrap gap-x-4">
-        <span>events={events.length} (test={testEvents.length} crm={crmMeetings.length} fb={firestoreBookings.length})</span>
-        <span>brands=[{brandIds.join(",")}]</span>
-        <span>loading={String(isLoading)} loadMtg={String(loadingMeetings)} loadBk={String(loadingBookings)}</span>
-        {crmError && <span className="text-red-300">crmErr={String(crmError)}</span>}
-        {bookingsError && <span className="text-red-300">bkErr={String(bookingsError)}</span>}
-        <span>uid={profile?.uid?.slice(0,8) ?? "none"}</span>
-      </div>
+
       <div className="flex items-center justify-between mb-3">
         <div>
           <h2 className="text-2xl font-bold">Calendar</h2>
@@ -412,48 +447,7 @@ export default function CalendarPage() {
           views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
           showAllEvents
           popup
-          components={{
-            toolbar: (props) => (
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => props.onNavigate("TODAY")}
-                    className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition"
-                  >
-                    Today
-                  </button>
-                  <button
-                    onClick={() => props.onNavigate("PREV")}
-                    className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => props.onNavigate("NEXT")}
-                    className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-                <span className="font-semibold">{props.label}</span>
-                <div className="flex gap-1">
-                  {(["month", "week", "day", "agenda"] as View[]).map((v) => (
-                    <button
-                      key={v}
-                      onClick={() => props.onView(v)}
-                      className={`text-sm px-3 py-1.5 rounded-lg border transition capitalize ${
-                        view === v
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-border hover:bg-muted"
-                      }`}
-                    >
-                      {v}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ),
-          }}
+          components={calendarComponents}
         />
       </div>
 
