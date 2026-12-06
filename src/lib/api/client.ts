@@ -1,7 +1,6 @@
 import { auth } from "@/lib/firebase";
 
-// Proxy through Next.js API route to avoid CORS issues with the CRM API
-const BASE_URL = typeof window !== "undefined" ? "/api/crm" : "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
+const CRM_DIRECT = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
 export class ApiError extends Error {
   constructor(
@@ -41,6 +40,38 @@ async function getToken(): Promise<string | null> {
 }
 
 /**
+ * Build the full request URL.
+ *
+ * On the client we route through the Next.js CORS proxy at /api/crm.
+ * On the server we call the CRM Cloud Function directly.
+ *
+ * new URL() requires an absolute base, so on the client we prepend
+ * window.location.origin to the proxy path.
+ */
+function buildUrl(
+  path: string,
+  brandId?: string,
+  params?: Record<string, string | undefined>,
+): URL {
+  const isClient = typeof window !== "undefined";
+  const base = isClient
+    ? `${window.location.origin}/api/crm`
+    : CRM_DIRECT;
+
+  const normalizedBase = base.endsWith("/") ? base : base + "/";
+  const normalizedPath = path.startsWith("/") ? path.slice(1) : path;
+  const url = new URL(normalizedPath, normalizedBase);
+
+  if (brandId) url.searchParams.set("brandId", brandId);
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined) url.searchParams.set(key, value);
+    }
+  }
+  return url;
+}
+
+/**
  * Rabbito CRM API client. Requests are authenticated with the rabbito
  * Firebase ID token and carry a brandId query parameter when provided.
  */
@@ -52,17 +83,7 @@ export async function apiClient<T>(
   const sanitizedBody = stripUndefined(body);
   const serializedBody = sanitizedBody ? JSON.stringify(sanitizedBody) : undefined;
 
-  // Build URL
-  const normalizedBase = BASE_URL.endsWith("/") ? BASE_URL : BASE_URL + "/";
-  const normalizedPath = path.startsWith("/") ? path.slice(1) : path;
-  const url = new URL(normalizedPath, normalizedBase);
-
-  if (brandId) url.searchParams.set("brandId", brandId);
-  if (params) {
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined) url.searchParams.set(key, value);
-    }
-  }
+  const url = buildUrl(path, brandId, params);
 
   // Build headers
   const headers: Record<string, string> = {
