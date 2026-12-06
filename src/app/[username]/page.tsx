@@ -150,7 +150,8 @@ function BookingPageContent() {
           return;
         }
 
-        const profile = usersSnap.docs[0].data() as UserProfile;
+        const docData = usersSnap.docs[0].data();
+        const profile = { ...docData, uid: usersSnap.docs[0].id } as UserProfile;
         setHostProfile(profile);
         setResolvedBrandId(matchedBrand || profile.brandId || null);
 
