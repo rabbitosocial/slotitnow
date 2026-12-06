@@ -8,6 +8,7 @@ import { db } from "@/lib/firestore";
 import { useAuth } from "@/contexts/AuthContext";
 import { getRecaptchaToken, loadRecaptcha } from "@/lib/recaptcha";
 import { Loader2 } from "lucide-react";
+import Image from "next/image";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -110,20 +111,21 @@ export default function SignupPage() {
   return (
     <main className="min-h-screen bg-background text-foreground flex items-center justify-center px-4">
       <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <Link href="/">
-            <h1 className="text-3xl font-bold mb-2">
-              Slot<span className="text-primary">It</span>
-            </h1>
+        <div className="text-center mb-6 sm:mb-8">
+          <Link href="/" className="inline-flex items-center gap-2 justify-center mb-2">
+            <Image src="/mark-dark.svg" alt="SlotIt" width={36} height={36} className="w-9 h-9" />
+            <span className="text-2xl sm:text-3xl font-bold">
+              Slot<span className="text-gold">It</span>
+            </span>
           </Link>
-          <p className="text-muted-foreground">
+          <p className="text-sm sm:text-base text-muted-foreground">
             Create your free account
           </p>
         </div>
 
         <form
           onSubmit={handleSubmit}
-          className="bg-card border border-border rounded-2xl p-8 space-y-5"
+          className="bg-card border border-border rounded-2xl p-5 sm:p-8 space-y-4 sm:space-y-5"
         >
           {error && (
             <div className="bg-destructive/10 border border-destructive/20 text-destructive rounded-lg px-4 py-3 text-sm">

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
@@ -14,23 +14,41 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Slot It - Smart Scheduling for Modern Teams",
+  title: "SlotIt - Book the next open slot. Right now.",
   description:
-    "Book meetings effortlessly. No back-and-forth. Just share your link and let people pick a time that works.",
+    "SlotIt shows when you are free this minute, not just next week. Share one link and start talking in minutes.",
   keywords: [
     "scheduling",
     "calendar",
     "booking",
     "meetings",
     "calendly alternative",
+    "now mode",
   ],
+  manifest: "/manifest.json",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+    ],
+    apple: "/apple-touch-icon.png",
+  },
   openGraph: {
-    title: "Slot It - Smart Scheduling",
-    description: "Book meetings effortlessly. No back-and-forth.",
+    title: "SlotIt - Book the next open slot. Right now.",
+    description:
+      "Share one link and start talking in minutes, or let people grab the next opening.",
     url: "https://slotitnow.com",
-    siteName: "Slot It",
+    siteName: "SlotIt",
     type: "website",
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#D9A04F",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({

@@ -20,17 +20,22 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
+  --color-gold: #D9A04F;
+  --color-gold-dark: #B47A26;
+  --color-gold-light: #E8BC7A;
   --radius: 0.5rem;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-/* Slot It brand palette — matches Rabbito CRM:
-     Primary  #000000 black     → base / background
-     Accent   #E39C43 orange    → --primary (CTA / primary buttons only)  = 33 74% 58%
-     Secondary#ABABED periwinkle→ --accent + --ring (highlights / focus)   = 240 65% 80%
-   Orange is reserved for the call-to-action; periwinkle carries every
-   highlight (hover, selected, active, focus ring). */
+/* SlotIt brand palette
+   Gold     #D9A04F  → --primary (CTA / buttons / accents)   = 35 64% 58%
+   Gold-dk  #B47A26  → favicon / light-mode mark              = 35 65% 43%
+   Peri     #ABABED  → --accent + --ring (focus / highlights) = 240 65% 80%
+   Warm-wh  #F2F2EE  → logo strokes on dark
+   Charcoal #0A0A0A  → dark background
+*/
+
 :root {
   --background: 0 0% 100%;
   --foreground: 240 10% 3.9%;
@@ -38,8 +43,8 @@
   --card-foreground: 240 10% 3.9%;
   --popover: 0 0% 100%;
   --popover-foreground: 240 10% 3.9%;
-  --primary: 33 74% 58%;
-  --primary-foreground: 24 50% 14%;
+  --primary: 35 64% 58%;
+  --primary-foreground: 35 55% 10%;
   --secondary: 240 4.8% 95.9%;
   --secondary-foreground: 240 5.9% 10%;
   --muted: 240 4.8% 95.9%;
@@ -55,13 +60,13 @@
 
 .dark {
   --background: 0 0% 4%;
-  --foreground: 0 0% 98%;
+  --foreground: 40 10% 93%;
   --card: 0 0% 7%;
-  --card-foreground: 0 0% 98%;
+  --card-foreground: 40 10% 93%;
   --popover: 0 0% 7%;
-  --popover-foreground: 0 0% 98%;
-  --primary: 33 74% 58%;
-  --primary-foreground: 24 55% 12%;
+  --popover-foreground: 40 10% 93%;
+  --primary: 35 64% 58%;
+  --primary-foreground: 35 55% 10%;
   --secondary: 240 3.7% 15.9%;
   --secondary-foreground: 0 0% 98%;
   --muted: 240 3.7% 15.9%;
@@ -82,4 +87,9 @@
 body {
   background: var(--color-background);
   color: var(--color-foreground);
+}
+
+/* Smooth scrolling for anchor links */
+html {
+  scroll-behavior: smooth;
 }
