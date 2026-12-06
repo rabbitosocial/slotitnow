@@ -200,9 +200,22 @@ function BookingPageContent() {
         setHostProfile(profile);
         setResolvedBrandId(matchedBrand || profile.brandId || null);
 
-        // Event types
+        // Event types — normalise field names (app may store title/isActive)
         const etSnap = await getDocs(collection(db, "users", profile.uid, "eventTypes"));
-        const ets = etSnap.docs.map((d) => d.data() as EventType).filter((et) => et.active);
+        const ets = etSnap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...raw,
+              id: raw.id || d.id,
+              name: raw.name || raw.title || "",
+              active: raw.active ?? raw.isActive ?? false,
+              bufferBefore: (raw.bufferBefore as number) || 0,
+              bufferAfter: (raw.bufferAfter as number) || 0,
+              location: raw.location || "google_meet",
+            } as EventType;
+          })
+          .filter((et) => et.active);
         setEventTypes(ets);
 
         // Availability
