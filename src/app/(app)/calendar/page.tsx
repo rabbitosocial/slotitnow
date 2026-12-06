@@ -409,6 +409,13 @@ export default function CalendarPage() {
         </div>
       </div>
 
+      {/* Quick diagnostic — shows whether CRM dates are in the right month */}
+      {events.length > 0 && (
+        <div className="text-xs text-muted-foreground mb-2 font-mono">
+          Total: {events.length} | Dec: {events.filter(e => e.start.getMonth() === date.getMonth() && e.start.getFullYear() === date.getFullYear()).length} | First: {events[0]?.title?.substring(0,30)} @ {events[0]?.start?.toLocaleString()}
+        </div>
+      )}
+
       <div
         className="bg-card border border-border rounded-xl p-4 flex-1 min-h-0"
         style={{ height: "calc(100vh - 10rem)" }}
@@ -424,7 +431,6 @@ export default function CalendarPage() {
           selectable
           eventPropGetter={eventPropGetter}
           views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
-          showAllEvents
           popup
           components={calendarComponents}
         />
