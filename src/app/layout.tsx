@@ -17,11 +17,11 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL("https://slotitnow.com"),
   title: {
-    default: "SlotIt — Book the next open slot. Right now.",
+    default: "SlotIt: Book the next open slot. Right now.",
     template: "%s | SlotIt",
   },
   description:
-    "SlotIt shows when you're free right now. Share one link, start talking in minutes, or let people grab your next opening. Making it convenient to meet to and for everyone.",
+    "SlotIt shows when you're free right now. Share one link, start talking in minutes, or let people grab your next opening. Free to start.",
   keywords: [
     "scheduling",
     "calendar",
@@ -50,13 +50,13 @@ export const metadata: Metadata = {
       { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
       { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
     ],
-    apple: { url: "/apple-touch-icon.png", sizes: "180x180" },
+    apple: { url: "/apple-touch-icon-180.png", sizes: "180x180" },
   },
   openGraph: {
     type: "website",
     siteName: "SlotIt",
     url: "https://slotitnow.com",
-    title: "SlotIt — Book the next open slot. Right now.",
+    title: "SlotIt: Book the next open slot. Right now.",
     description:
       "Make meeting easy for everyone, on both sides of the link. Share one link and start talking in minutes.",
     locale: "en_US",
@@ -66,16 +66,19 @@ export const metadata: Metadata = {
         width: 1200,
         height: 630,
         type: "image/png",
-        alt: "SlotIt logo with the headline Book the next open slot. Right now., next to a booking card showing Available now and a 2:00 slot selected.",
+        alt: "The SlotIt logo, a calendar with a booked time slot, above the line Book the next open slot. Right now.",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "SlotIt — Book the next open slot. Right now.",
+    title: "SlotIt: Book the next open slot. Right now.",
     description:
       "Make meeting easy for everyone, on both sides of the link.",
-    images: ["/og-image.png"],
+    images: {
+      url: "/og-image.png",
+      alt: "The SlotIt logo above the line Book the next open slot. Right now.",
+    },
   },
   alternates: {
     canonical: "https://slotitnow.com",
