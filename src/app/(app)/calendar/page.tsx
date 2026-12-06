@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -77,8 +77,6 @@ export default function CalendarPage() {
   const [connectingCalendar, setConnectingCalendar] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
-
-
   // All brand IDs the user has access to
   const brandIds = profile?.brands?.length
     ? profile.brands
@@ -87,7 +85,7 @@ export default function CalendarPage() {
       : [];
 
   // 1) Fetch SlotIt bookings from Firestore
-  const { data: firestoreBookings = [], isLoading: loadingBookings, error: bookingsError } = useQuery({
+  const { data: firestoreBookings = [] } = useQuery({
     queryKey: ["bookings", "calendar", profile?.uid, date.getFullYear(), date.getMonth()],
     enabled: !!profile?.uid,
     retry: false, // Don't retry — fails fast if index is missing
@@ -107,51 +105,43 @@ export default function CalendarPage() {
   });
 
   // 2) Fetch CRM meetings (Google Calendar synced) across all brands via CRM API
-  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError } = useQuery({
+  const { data: crmMeetings = [], isLoading: loadingMeetings } = useQuery({
     queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
     enabled: brandIds.length > 0,
     queryFn: async () => {
-      console.log(`[Calendar] queryFn started, brands=${brandIds.join(',')}`);
-      const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
-      const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
+      // Compute the visible grid range for the month view (Sunday-start)
+      const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
+      const gridStart = new Date(monthStart);
+      gridStart.setDate(1 - monthStart.getDay()); // back to preceding Sunday
+      gridStart.setHours(0, 0, 0, 0);
 
-      const brandResults: { brand: string; count: number; error?: string }[] = [];
+      const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0);
+      const gridEnd = new Date(monthEnd);
+      gridEnd.setDate(monthEnd.getDate() + (6 - monthEnd.getDay())); // forward to Saturday
+      gridEnd.setHours(23, 59, 59, 999);
+
+      const from = gridStart;
+      const to = gridEnd;
 
       const results = await Promise.all(
         brandIds.map(async (brandId) => {
           try {
-            const response = await listMeetings({
+            return await listMeetings({
               brandId,
               from: from.toISOString(),
               to: to.toISOString(),
-              limit: 200,
+              limit: 2000,
+              direction: "asc",
+              orderBy: "startTime",
             });
-            brandResults.push({ brand: brandId, count: response.data?.length ?? 0 });
-            return response;
           } catch (err) {
-            const errMsg = err instanceof Error ? err.message : String(err);
-            console.error(`[Calendar] CRM meetings error for brand ${brandId}:`, err);
-            brandResults.push({ brand: brandId, count: 0, error: errMsg });
+            console.error(`[Calendar] CRM error for ${brandId}:`, err);
             return { data: [] as Meeting[] };
           }
         })
       );
 
       const allMeetings = results.flatMap((r) => r.data ?? []);
-      const debugParts = brandResults.map(
-        (b) => `${b.brand}:${b.count}${b.error ? `(ERR:${b.error.substring(0, 50)})` : ""}`
-      );
-      console.log(`[Calendar] queryFn result: brands=[${debugParts.join(", ")}] total=${allMeetings.length}`);
-      if (allMeetings.length > 0) {
-        const sample = allMeetings[0];
-        console.log('[Calendar] sample meeting from API:', JSON.stringify({
-          meetingId: sample.meetingId,
-          title: sample.title,
-          startTime: sample.startTime,
-          startTimeType: typeof sample.startTime,
-          endTime: sample.endTime,
-        }));
-      }
       return allMeetings;
     },
   });
@@ -159,20 +149,6 @@ export default function CalendarPage() {
   // Only block on CRM meetings loading — bookings query may fail
   // (e.g. missing Firestore index) and shouldn't hold up the page
   const isLoading = loadingMeetings;
-
-  // --- DEBUG: hardcoded test events to verify rendering in app layout ---
-  const testEvents: CalendarEvent[] = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const mo = now.getMonth();
-    return [
-      { id: "test-1", title: "🔴 TEST: Morning Standup", start: new Date(y, mo, 6, 9, 0), end: new Date(y, mo, 6, 9, 30), status: "confirmed", guestEmail: "", calendarColor: "#FF0000", source: "crm" as const },
-      { id: "test-2", title: "🟢 TEST: Afternoon Sync", start: new Date(y, mo, 8, 14, 0), end: new Date(y, mo, 8, 15, 0), status: "confirmed", guestEmail: "", calendarColor: "#00FF00", source: "crm" as const },
-      { id: "test-3", title: "🔵 TEST: Dec 15 Review", start: new Date(y, mo, 15, 11, 0), end: new Date(y, mo, 15, 12, 0), status: "confirmed", guestEmail: "", calendarColor: "#0000FF", source: "crm" as const },
-      { id: "test-4", title: "🟡 TEST: Dec 20 Planning", start: new Date(y, mo, 20, 10, 0), end: new Date(y, mo, 20, 11, 0), status: "confirmed", guestEmail: "", calendarColor: "#FFD700", source: "crm" as const },
-      { id: "test-5", title: "🟣 TEST: Dec 25 Holiday", start: new Date(y, mo, 25, 0, 0), end: new Date(y, mo, 25, 23, 59), status: "confirmed", guestEmail: "", calendarColor: "#9C27B0", source: "crm" as const },
-    ];
-  }, []);
 
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
@@ -236,19 +212,8 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id)
     );
 
-    const allEvents = [...testEvents, ...slotitEvents, ...dedupedCrm];
-    console.log(`[Calendar] events: ${testEvents.length} test + ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${allEvents.length} total`);
-    if (dedupedCrm.length > 0) {
-      console.log('[Calendar] sample CRM event:', JSON.stringify({
-        id: dedupedCrm[0].id,
-        title: dedupedCrm[0].title,
-        start: dedupedCrm[0].start.toISOString(),
-        end: dedupedCrm[0].end.toISOString(),
-        startValid: !isNaN(dedupedCrm[0].start.getTime()),
-      }));
-    }
-    return allEvents;
-  }, [testEvents, firestoreBookings, crmMeetings]);
+    return [...slotitEvents, ...dedupedCrm];
+  }, [firestoreBookings, crmMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
@@ -377,50 +342,7 @@ export default function CalendarPage() {
     [events.length, view],
   );
 
-  // Render-time debug — fires every time the component renders
-  console.log(`[Calendar] RENDER: isLoading=${isLoading} events=${events.length} crmRaw=${crmMeetings.length} brands=${brandIds.length} view=${view}`);
-
-  // DOM-level diagnostic: check if events are in the DOM after render
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (events.length === 0) return;
-    // Wait for react-big-calendar's 2-pass measurement cycle
-    const timer = setTimeout(() => {
-      const rbcEvents = document.querySelectorAll('.rbc-event');
-      const monthRows = document.querySelectorAll('.rbc-month-row');
-      const rowContent = document.querySelectorAll('.rbc-row-content');
-      const scrollContainers = document.querySelectorAll('.rbc-row-content-scroll-container');
-      console.log(`[Calendar] DOM CHECK: .rbc-event=${rbcEvents.length} .rbc-month-row=${monthRows.length} .rbc-row-content=${rowContent.length} .rbc-row-content-scroll-container=${scrollContainers.length}`);
-      if (rbcEvents.length > 0) {
-        const first = rbcEvents[0] as HTMLElement;
-        const rect = first.getBoundingClientRect();
-        const styles = window.getComputedStyle(first);
-        console.log(`[Calendar] FIRST EVENT DOM: rect=${JSON.stringify({top:rect.top,left:rect.left,width:rect.width,height:rect.height})} display=${styles.display} visibility=${styles.visibility} opacity=${styles.opacity}`);
-        // Check parent chain for overflow clipping
-        let el: HTMLElement | null = first.parentElement;
-        let depth = 0;
-        while (el && depth < 8) {
-          const s = window.getComputedStyle(el);
-          const r = el.getBoundingClientRect();
-          if (s.overflow === 'hidden' || s.overflowY === 'hidden') {
-            console.log(`[Calendar] CLIP PARENT (depth=${depth}): class=${el.className.substring(0,60)} overflow=${s.overflow} rect=h${r.height.toFixed(0)} scrollH=${el.scrollHeight}`);
-          }
-          el = el.parentElement;
-          depth++;
-        }
-      } else {
-        console.log('[Calendar] NO .rbc-event elements found in DOM despite events.length=' + events.length);
-        // Check if renderForMeasure dummy is still showing
-        const dummyEvents = document.querySelectorAll('.rbc-row-content .rbc-event');
-        const eventRows = document.querySelectorAll('.rbc-row-content .rbc-row');
-        console.log(`[Calendar] DUMMY CHECK: .rbc-event in content=${dummyEvents.length} .rbc-row in content=${eventRows.length}`);
-      }
-    }, 2000);
-    return () => clearTimeout(timer);
-  }, [events.length]);
-
   if (isLoading) {
-    console.log('[Calendar] showing loading spinner');
     return (
       <div className="flex justify-center py-16">
         <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
@@ -507,22 +429,6 @@ export default function CalendarPage() {
           components={calendarComponents}
         />
       </div>
-
-      {/* DEBUG: event data dump — remove after fixing */}
-      <details className="mt-2 text-xs font-mono bg-muted/50 rounded-lg p-2 max-h-48 overflow-auto">
-        <summary className="cursor-pointer text-muted-foreground">
-          Debug: {events.length} events (test=5 crm={crmMeetings.length} fb={firestoreBookings.length}) | brands=[{brandIds.join(",")}] | {crmError ? `ERR: ${String(crmError)}` : "OK"}
-        </summary>
-        <div className="mt-1 space-y-0.5">
-          {events.slice(0, 20).map((e) => (
-            <div key={e.id} className="text-[10px]">
-              [{e.source}] <strong>{e.title}</strong> | {e.start?.toLocaleString?.()} → {e.end?.toLocaleString?.()} | valid={String(!isNaN(e.start?.getTime?.()))}
-            </div>
-          ))}
-          {events.length === 0 && <div className="text-red-400">No events computed. CRM raw length: {crmMeetings.length}. Bookings: {firestoreBookings.length}.</div>}
-          {events.length > 20 && <div className="text-muted-foreground">...and {events.length - 20} more</div>}
-        </div>
-      </details>
 
       {/* Floating Action Button — create new event */}
       <button
