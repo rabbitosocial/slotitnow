@@ -1,0 +1,18 @@
+runConfig:
+  concurrency: 100
+  cpu: 1
+  memoryMiB: 512
+  minInstances: 0
+  maxInstances: 10
+
+env:
+  - variable: NEXT_PUBLIC_FIREBASE_API_KEY
+    secret: slotitnow-firebase-api-key
+  - variable: NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
+    value: slotitnow.firebaseapp.com
+  - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
+    value: slotitnow
+  - variable: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+    secret: slotitnow-stripe-pk
+  - variable: STRIPE_SECRET_KEY
+    secret: slotitnow-stripe-sk
