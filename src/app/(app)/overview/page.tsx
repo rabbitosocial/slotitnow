@@ -1,48 +1,73 @@
 "use client";
 
+import { useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery } from "@tanstack/react-query";
 import {
   collection,
   query,
   where,
-  orderBy,
-  limit,
   getDocs,
-  Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firestore";
+import { listMeetings, type Meeting } from "@/lib/api/meetings";
 import {
   Calendar,
   Clock,
   Users,
   ArrowRight,
   Sparkles,
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
-import type { Booking, EventType } from "@/lib/types";
+import type { EventType } from "@/lib/types";
 
 export default function DashboardPage() {
   const { profile } = useAuth();
 
-  // Fetch upcoming bookings
-  const { data: upcomingBookings = [] } = useQuery({
-    queryKey: ["bookings", "upcoming", profile?.uid],
-    enabled: !!profile?.uid,
+  const brandIds = profile?.brands?.length
+    ? profile.brands
+    : profile?.brandId
+      ? [profile.brandId]
+      : [];
+
+  // Fetch upcoming CRM meetings across all brands
+  const { data: crmMeetings = [], isLoading: loadingMeetings } = useQuery({
+    queryKey: ["meetings", "upcoming", brandIds],
+    enabled: brandIds.length > 0,
     queryFn: async () => {
-      const now = Timestamp.now();
-      const q = query(
-        collection(db, "bookings"),
-        where("hostUid", "==", profile!.uid),
-        where("status", "==", "confirmed"),
-        where("startTime", ">=", now),
-        orderBy("startTime", "asc"),
-        limit(5)
+      const now = new Date();
+      const twoWeeks = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+      const results = await Promise.all(
+        brandIds.map(async (brandId) => {
+          try {
+            const response = await listMeetings({
+              brandId,
+              from: now.toISOString(),
+              to: twoWeeks.toISOString(),
+              limit: 50,
+            });
+            return (response.data ?? []).map((m) => ({ ...m, brandId }));
+          } catch {
+            return [] as (Meeting & { brandId: string })[];
+          }
+        })
       );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
+      return results.flat();
     },
   });
+
+  // Sort and deduplicate upcoming meetings
+  const upcomingMeetings = useMemo(() => {
+    return [...crmMeetings]
+      .filter((m) => m.status !== "canceled")
+      .sort((a, b) => {
+        const aTime = new Date(a.startTime as string).getTime();
+        const bTime = new Date(b.startTime as string).getTime();
+        return aTime - bTime;
+      })
+      .slice(0, 8);
+  }, [crmMeetings]);
 
   // Fetch event types
   const { data: eventTypes = [] } = useQuery({
@@ -58,8 +83,8 @@ export default function DashboardPage() {
     },
   });
 
-  function formatDate(ts: Timestamp) {
-    const d = ts.toDate();
+  function formatMeetingDate(raw: unknown) {
+    const d = typeof raw === "string" ? new Date(raw) : new Date();
     return d.toLocaleDateString("en-US", {
       weekday: "short",
       month: "short",
@@ -67,8 +92,8 @@ export default function DashboardPage() {
     });
   }
 
-  function formatTime(ts: Timestamp) {
-    const d = ts.toDate();
+  function formatMeetingTime(raw: unknown) {
+    const d = typeof raw === "string" ? new Date(raw) : new Date();
     return d.toLocaleTimeString("en-US", {
       hour: "numeric",
       minute: "2-digit",
@@ -85,10 +110,12 @@ export default function DashboardPage() {
               <Calendar className="w-4 h-4 text-primary" />
             </div>
             <span className="text-sm text-muted-foreground">
-              Upcoming Bookings
+              Upcoming Meetings
             </span>
           </div>
-          <p className="text-2xl font-bold">{upcomingBookings.length}</p>
+          <p className="text-2xl font-bold">
+            {loadingMeetings ? <Loader2 className="w-5 h-5 animate-spin" /> : upcomingMeetings.length}
+          </p>
         </div>
 
         <div className="bg-card border border-border rounded-xl p-5">
@@ -115,10 +142,10 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Upcoming Bookings */}
+        {/* Upcoming Meetings */}
         <div className="bg-card border border-border rounded-xl p-6">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-semibold">Upcoming Bookings</h3>
+            <h3 className="text-lg font-semibold">Upcoming Meetings</h3>
             <Link
               href="/calendar"
               className="text-sm text-accent hover:underline flex items-center gap-1"
@@ -127,11 +154,15 @@ export default function DashboardPage() {
             </Link>
           </div>
 
-          {upcomingBookings.length === 0 ? (
+          {loadingMeetings ? (
+            <div className="flex justify-center py-8">
+              <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : upcomingMeetings.length === 0 ? (
             <div className="text-center py-8">
               <Users className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
               <p className="text-muted-foreground text-sm">
-                No upcoming bookings yet
+                No upcoming meetings
               </p>
               <p className="text-muted-foreground text-xs mt-1">
                 Share your booking link to get started
@@ -139,22 +170,26 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              {upcomingBookings.map((booking) => (
+              {upcomingMeetings.map((meeting) => (
                 <div
-                  key={booking.id}
+                  key={meeting.meetingId}
                   className="flex items-center gap-4 p-3 rounded-lg bg-background border border-border"
                 >
+                  <div
+                    className="w-1 h-10 rounded-full shrink-0"
+                    style={{ backgroundColor: meeting.calendarColor || "#4CAF50" }}
+                  />
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-sm truncate">
-                      {booking.guestName}
+                      {meeting.title || meeting.guestName || "Meeting"}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatDate(booking.startTime)} at{" "}
-                      {formatTime(booking.startTime)}
+                      {formatMeetingDate(meeting.startTime)} at{" "}
+                      {formatMeetingTime(meeting.startTime)}
                     </p>
                   </div>
-                  <span className="text-xs bg-green-500/10 text-green-500 px-2 py-1 rounded-full">
-                    Confirmed
+                  <span className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
+                    {(meeting as Meeting & { brandId: string }).brandId}
                   </span>
                 </div>
               ))}
