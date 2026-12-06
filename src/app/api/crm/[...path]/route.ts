@@ -46,6 +46,22 @@ async function handler(
     });
 
     const data = await res.text();
+
+    // DEBUG: log CRM response shape for meetings endpoint
+    if (crmPath.includes('/meetings')) {
+      try {
+        const parsed = JSON.parse(data);
+        const dataArr = parsed.data;
+        console.log(`[CRM Proxy] ${crmPath} status=${res.status} responseKeys=${Object.keys(parsed).join(',')} dataIsArray=${Array.isArray(dataArr)} dataLen=${dataArr?.length ?? 'N/A'}`);
+        if (Array.isArray(dataArr) && dataArr.length > 0) {
+          const sample = dataArr[0];
+          console.log(`[CRM Proxy] sample meeting: ${JSON.stringify({ meetingId: sample.meetingId, title: sample.title, startTime: sample.startTime, startTimeType: typeof sample.startTime, endTime: sample.endTime, endTimeType: typeof sample.endTime }).substring(0, 500)}`);
+        }
+      } catch (parseErr) {
+        console.log(`[CRM Proxy] ${crmPath} non-JSON response (${data.length} bytes): ${data.substring(0, 200)}`);
+      }
+    }
+
     return new NextResponse(data, {
       status: res.status,
       headers: {
