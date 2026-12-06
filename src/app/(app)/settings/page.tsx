@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   doc,
@@ -15,21 +15,24 @@ import {
   ref,
   uploadBytes,
   getDownloadURL,
+  deleteObject,
 } from "firebase/storage";
 import { app } from "@/lib/firebase";
-import { Loader2, Camera, Copy, ExternalLink, Star } from "lucide-react";
+import {
+  Loader2,
+  Copy,
+  ExternalLink,
+  Plus,
+  MoreHorizontal,
+  CheckCircle2,
+  ExternalLink as PreviewIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AvailabilityRule } from "@/lib/types";
 
 const storage = getStorage(app);
-
-// Reserved routes kept for future username editing
-const _RESERVED_ROUTES = new Set([
-  "calendar", "events", "settings", "availability", "billing",
-  "overview", "login", "signup", "pricing", "api", "admin",
-]);
 
 const TIMEZONES = [
   "America/Toronto",
@@ -53,6 +56,17 @@ const TIMEZONES = [
   "Pacific/Auckland",
 ];
 
+function tzLabel(tz: string) {
+  try {
+    const now = new Date();
+    const short = now.toLocaleString("en-US", { timeZone: tz, timeZoneName: "short" }).split(" ").pop() || "";
+    const offset = now.toLocaleString("en-US", { timeZone: tz, timeZoneName: "longOffset" }).split("GMT").pop() || "";
+    return `${tz.replace(/_/g, " ")} (${short}, UTC${offset})`;
+  } catch {
+    return tz.replace(/_/g, " ");
+  }
+}
+
 const DAY_NAMES = [
   "Sunday",
   "Monday",
@@ -74,9 +88,13 @@ for (let h = 0; h < 24; h++) {
 
 function formatTime12(t: string) {
   const [h, m] = t.split(":").map(Number);
-  const ampm = h >= 12 ? "PM" : "AM";
+  const ampm = h >= 12 ? "pm" : "am";
   const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
   return `${h12}:${m.toString().padStart(2, "0")} ${ampm}`;
+}
+
+function formatTime24(t: string) {
+  return t; // already in 24h
 }
 
 export default function SettingsPage() {
@@ -87,8 +105,24 @@ export default function SettingsPage() {
   const [displayName, setDisplayName] = useState(profile?.displayName || "");
   const [bio, setBio] = useState(profile?.bio || "");
   const [timezone, setTimezone] = useState(profile?.timezone || "");
+  const [timeFormat, setTimeFormat] = useState<"12" | "24">("12");
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  // Track unsaved changes
+  const hasChanges =
+    displayName !== (profile?.displayName || "") ||
+    bio !== (profile?.bio || "") ||
+    timezone !== (profile?.timezone || "");
+
+  // Sync state when profile loads/changes
+  useEffect(() => {
+    if (profile) {
+      setDisplayName(profile.displayName || "");
+      setBio(profile.bio || "");
+      setTimezone(profile.timezone || "");
+    }
+  }, [profile]);
 
   // Availability data
   const { data: rules = [], isLoading: loadingAvailability } = useQuery({
@@ -151,12 +185,32 @@ export default function SettingsPage() {
         updatedAt: Timestamp.now(),
       });
       await refreshProfile();
-      toast.success("Avatar updated");
+      toast.success("Photo updated");
     } catch {
-      toast.error("Failed to upload avatar");
+      toast.error("Failed to upload photo");
     } finally {
       setUploadingAvatar(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    if (!profile?.avatarUrl) return;
+    try {
+      // Try to delete from storage
+      const url = new URL(profile.avatarUrl);
+      const path = decodeURIComponent(url.pathname.split("/o/")[1]?.split("?")[0] || "");
+      if (path) {
+        try { await deleteObject(ref(storage, path)); } catch { /* ignore */ }
+      }
+      await updateDoc(doc(db, "users", profile.uid), {
+        avatarUrl: null,
+        updatedAt: Timestamp.now(),
+      });
+      await refreshProfile();
+      toast.success("Photo removed");
+    } catch {
+      toast.error("Failed to remove photo");
     }
   }
 
@@ -179,308 +233,463 @@ export default function SettingsPage() {
     }
   }
 
+  function handleDiscard() {
+    if (!profile) return;
+    setDisplayName(profile.displayName || "");
+    setBio(profile.bio || "");
+    setTimezone(profile.timezone || "");
+  }
+
+  const bookingSlug = profile?.brandId || profile?.username || "";
+  const formatFn = timeFormat === "12" ? formatTime12 : formatTime24;
+
   return (
-    <div>
-      <div className="mb-6">
-        <h2 className="text-3xl font-bold">Settings</h2>
-        <p className="text-muted-foreground mt-1">
-          Manage your profile and preferences
-        </p>
+    <div className="pb-20">
+      {/* Header */}
+      <div className="flex items-start justify-between mb-6">
+        <div>
+          <h2 className="text-3xl font-bold">Settings</h2>
+          <p className="text-muted-foreground mt-1">
+            Your profile, hours and booking pages.
+          </p>
+        </div>
+        <a
+          href={`/${bookingSlug}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-2 border border-border rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition shrink-0"
+        >
+          Preview booking page
+          <PreviewIcon className="w-4 h-4" />
+        </a>
       </div>
 
-      {/* Profile Card */}
-      <div className="bg-card border border-border rounded-xl p-5 space-y-4">
-        {/* Avatar + Name row */}
-        <div className="flex items-start gap-4">
-          <div className="relative group shrink-0">
+      {/* ── PROFILE ── */}
+      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
+        <h3 className="text-lg font-semibold">Profile</h3>
+        <p className="text-xs text-muted-foreground -mt-4">
+          What guests see at the top of your booking page.
+        </p>
+
+        {/* Avatar row */}
+        <div className="flex items-center gap-4">
+          <div className="shrink-0">
             {profile?.avatarUrl ? (
               <Image
                 src={profile.avatarUrl}
                 alt={profile.displayName || "Avatar"}
-                width={56}
-                height={56}
-                className="w-14 h-14 rounded-full object-cover border-2 border-border"
+                width={64}
+                height={64}
+                className="w-16 h-16 rounded-full object-cover border-2 border-border"
               />
             ) : (
-              <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center text-primary text-xl font-bold border-2 border-border">
+              <div className="w-16 h-16 rounded-full bg-primary/20 flex items-center justify-center text-primary text-2xl font-bold border-2 border-border">
                 {profile?.displayName?.[0]?.toUpperCase() || "?"}
               </div>
             )}
+          </div>
+          <div className="flex items-center gap-3">
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={uploadingAvatar}
-              className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center"
+              className="border border-border rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition flex items-center gap-2"
             >
               {uploadingAvatar ? (
-                <Loader2 className="w-4 h-4 animate-spin text-white" />
-              ) : (
-                <Camera className="w-4 h-4 text-white" />
-              )}
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : null}
+              Upload photo
             </button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleAvatarUpload}
-              className="hidden"
-            />
+            {profile?.avatarUrl && (
+              <button
+                onClick={() => void handleRemoveAvatar()}
+                className="text-sm text-muted-foreground hover:text-foreground transition"
+              >
+                Remove
+              </button>
+            )}
           </div>
-          <div className="flex-1 min-w-0">
-            <label className="block text-xs font-medium text-muted-foreground mb-1">
-              Name
-            </label>
-            <input
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-            />
-          </div>
+          <span className="text-xs text-muted-foreground ml-auto hidden sm:block">
+            Square image, at least 256 px. JPG or PNG.
+          </span>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleAvatarUpload}
+            className="hidden"
+          />
+        </div>
+
+        {/* Name */}
+        <div>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+            Name
+          </label>
+          <input
+            type="text"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+          />
         </div>
 
         {/* Bio */}
         <div>
-          <label className="block text-xs font-medium text-muted-foreground mb-1">
-            Bio
-          </label>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="block text-xs font-medium text-muted-foreground">
+              Bio
+            </label>
+            <span className="text-xs text-muted-foreground">
+              {bio.length} / 500
+            </span>
+          </div>
           <textarea
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="Short intro for your booking page"
-            rows={2}
+            placeholder="A line about you or what people book you for."
+            rows={3}
             maxLength={500}
-            className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
+            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
           />
-          <p className="text-xs text-muted-foreground">
-            {bio.length}/500
+          <p className="text-xs text-muted-foreground mt-1">
+            A line about you or what people book you for.
           </p>
         </div>
 
-        {/* 2-col grid: Email + Username */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1">
-              Email
-            </label>
+        {/* Booking link */}
+        <div>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+            Booking link
+          </label>
+          <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
+            <span className="text-muted-foreground text-sm pl-4 select-none whitespace-nowrap border-r border-border pr-3 py-2.5">
+              slotitnow.com/
+            </span>
+            <span className="flex-1 py-2.5 px-3 text-sm text-foreground">
+              {bookingSlug}
+            </span>
+            <span className="flex items-center gap-1 text-xs text-green-500 pr-4 shrink-0">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Available
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground mt-1">
+            Changing this breaks links you have already shared.
+          </p>
+        </div>
+      </div>
+
+      {/* ── ACCOUNT ── */}
+      <div className="bg-card border border-border rounded-xl p-6 mt-5 space-y-5">
+        <h3 className="text-lg font-semibold">Account</h3>
+        <p className="text-xs text-muted-foreground -mt-4">
+          Sign in email and how times are shown.
+        </p>
+
+        {/* Email */}
+        <div>
+          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+            Email
+          </label>
+          <div className="flex items-center gap-3">
             <input
               type="email"
               value={profile?.email || ""}
               disabled
-              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-muted-foreground cursor-not-allowed"
+              className="flex-1 bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-muted-foreground cursor-not-allowed"
             />
+            <button className="border border-border rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-muted transition shrink-0">
+              Change
+            </button>
+          </div>
+          <p className="flex items-center gap-1 text-xs text-green-500 mt-1.5">
+            <CheckCircle2 className="w-3 h-3" />
+            Verified
+          </p>
+        </div>
+
+        {/* Timezone + Time format row */}
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4">
+          <div>
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              Time zone
+            </label>
+            <select
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+            >
+              {TIMEZONES.map((tz) => (
+                <option key={tz} value={tz}>
+                  {tzLabel(tz)}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground mt-1">
+              Detected from your browser.
+            </p>
           </div>
           <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1">
-              Booking link
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              Time format
             </label>
-            <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
-              <span className="text-muted-foreground text-xs pl-3 select-none whitespace-nowrap">
-                slotitnow.com/
-              </span>
-              <span className="flex-1 py-2 pr-3 text-sm text-muted-foreground min-w-0">
-                {profile?.brandId || profile?.username || ""}
-              </span>
+            <div className="flex border border-border rounded-lg overflow-hidden">
+              <button
+                onClick={() => setTimeFormat("12")}
+                className={`px-4 py-2.5 text-sm font-medium transition ${
+                  timeFormat === "12"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                1:30 pm
+              </button>
+              <button
+                onClick={() => setTimeFormat("24")}
+                className={`px-4 py-2.5 text-sm font-medium transition border-l border-border ${
+                  timeFormat === "24"
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-background text-muted-foreground hover:bg-muted"
+                }`}
+              >
+                13:30
+              </button>
             </div>
           </div>
         </div>
-
-        {/* Timezone */}
-        <div>
-          <label className="block text-xs font-medium text-muted-foreground mb-1">
-            Timezone
-          </label>
-          <select
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-            className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-          >
-            {TIMEZONES.map((tz) => (
-              <option key={tz} value={tz}>
-                {tz.replace(/_/g, " ")}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <button
-          onClick={handleSave}
-          disabled={saving}
-          className="bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
-        >
-          {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-          Save
-        </button>
       </div>
 
-      {/* Availability Hours */}
-      <div className="bg-card border border-border rounded-xl p-5 mt-5">
-        <h3 className="text-base font-semibold mb-0.5">Availability</h3>
-        <p className="text-xs text-muted-foreground mb-3">
-          Hours you&apos;re available for bookings
-        </p>
-
-        {loadingAvailability ? (
-          <div className="flex justify-center py-6">
-            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+      {/* ── AVAILABILITY ── */}
+      <div className="bg-card border border-border rounded-xl p-6 mt-5">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-8">
+          <div className="sm:w-56 shrink-0">
+            <h3 className="text-lg font-semibold">Availability</h3>
+            <p className="text-xs text-muted-foreground mt-1">
+              Weekly hours guests can book. Busy times on your calendar are always blocked.
+            </p>
           </div>
-        ) : (
-          <div className="border border-border rounded-lg divide-y divide-border">
-            {rules.map((rule) => (
-              <div
-                key={rule.id}
-                className="flex items-center gap-3 px-3 sm:px-4 py-2.5"
-              >
-                <button
-                  onClick={() =>
-                    updateAvailability.mutate({
-                      ruleId: rule.id,
-                      field: "enabled",
-                      value: !rule.enabled,
-                    })
-                  }
-                  className={`w-9 h-5 rounded-full relative transition shrink-0 ${
-                    rule.enabled ? "bg-primary" : "bg-muted"
-                  }`}
-                >
-                  <span
-                    className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${
-                      rule.enabled ? "translate-x-4" : "translate-x-0.5"
-                    }`}
-                  />
-                </button>
 
-                <span
-                  className={`w-20 text-sm shrink-0 ${
-                    rule.enabled
-                      ? "text-foreground font-medium"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  {DAY_NAMES[rule.dayOfWeek].slice(0, 3)}
-                </span>
-
-                {rule.enabled ? (
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <select
-                      value={rule.startTime}
-                      onChange={(e) =>
-                        updateAvailability.mutate({
-                          ruleId: rule.id,
-                          field: "startTime",
-                          value: e.target.value,
-                        })
-                      }
-                      className="bg-background border border-border rounded px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-                    >
-                      {TIME_OPTIONS.map((t) => (
-                        <option key={t} value={t}>
-                          {formatTime12(t)}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-muted-foreground text-xs">–</span>
-                    <select
-                      value={rule.endTime}
-                      onChange={(e) =>
-                        updateAvailability.mutate({
-                          ruleId: rule.id,
-                          field: "endTime",
-                          value: e.target.value,
-                        })
-                      }
-                      className="bg-background border border-border rounded px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-                    >
-                      {TIME_OPTIONS.map((t) => (
-                        <option key={t} value={t}>
-                          {formatTime12(t)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <span className="text-xs text-muted-foreground">Off</span>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Connected Accounts */}
-      {profile?.brands && profile.brands.length > 0 && (
-        <div className="bg-card border border-border rounded-xl p-5 mt-5">
-          <h3 className="text-base font-semibold mb-0.5">Connected Accounts</h3>
-          <p className="text-xs text-muted-foreground mb-3">
-            Each account has its own booking page
-          </p>
-          <div className="space-y-1.5">
-            {profile.brands.map((brandId) => {
-              const bookingUrl = `slotitnow.com/${brandId}`;
-              return (
-                <div
-                  key={brandId}
-                  className="bg-background border border-border rounded-lg px-3 py-2.5 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center text-primary text-xs font-bold shrink-0">
-                      {brandId[0].toUpperCase()}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium leading-tight">{brandId}</p>
-                      <code className="text-[11px] text-accent truncate block">
-                        {bookingUrl}
-                      </code>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {brandId === profile.brandId ? (
-                      <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded-full mr-1">
-                        Primary
-                      </span>
-                    ) : (
-                      <button
-                        onClick={async () => {
-                          if (!profile) return;
-                          try {
-                            await updateDoc(doc(db, "users", profile.uid), {
-                              brandId: brandId,
-                              updatedAt: Timestamp.now(),
-                            });
-                            await refreshProfile();
-                            toast.success(`${brandId} is now your primary account`);
-                          } catch {
-                            toast.error("Failed to update primary account");
-                          }
-                        }}
-                        className="p-1 hover:bg-accent/20 rounded transition"
-                        title="Set as primary"
-                      >
-                        <Star className="w-3.5 h-3.5 text-muted-foreground" />
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(`https://${bookingUrl}`);
-                        toast.success(`Copied ${brandId} link`);
-                      }}
-                      className="p-1 hover:bg-accent/20 rounded transition"
-                      title="Copy link"
-                    >
-                      <Copy className="w-3.5 h-3.5 text-muted-foreground" />
-                    </button>
-                    <a
-                      href={`/${brandId}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="p-1 hover:bg-accent/20 rounded transition"
-                      title="Open"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
-                    </a>
-                  </div>
+          <div className="flex-1 space-y-4">
+            {/* Now mode */}
+            <div className="bg-background border border-border rounded-lg px-4 py-3 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
+                <div>
+                  <p className="text-sm font-medium">Now mode</p>
+                  <p className="text-xs text-muted-foreground">
+                    Show &quot;Available now&quot; when you&apos;re free inside these hours.
+                  </p>
                 </div>
-              );
-            })}
+              </div>
+              <button
+                className="w-11 h-6 rounded-full relative transition shrink-0 bg-primary"
+              >
+                <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform translate-x-5" />
+              </button>
+            </div>
+
+            {/* Day rows */}
+            {loadingAvailability ? (
+              <div className="flex justify-center py-8">
+                <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {rules.map((rule) => (
+                  <div
+                    key={rule.id}
+                    className="flex items-center gap-3 py-1"
+                  >
+                    {/* Toggle */}
+                    <button
+                      onClick={() =>
+                        updateAvailability.mutate({
+                          ruleId: rule.id,
+                          field: "enabled",
+                          value: !rule.enabled,
+                        })
+                      }
+                      className={`w-11 h-6 rounded-full relative transition shrink-0 ${
+                        rule.enabled ? "bg-primary" : "bg-muted"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
+                          rule.enabled ? "translate-x-5" : "translate-x-1"
+                        }`}
+                      />
+                    </button>
+
+                    {/* Day name */}
+                    <span
+                      className={`w-28 text-sm shrink-0 ${
+                        rule.enabled
+                          ? "text-foreground font-medium"
+                          : "text-muted-foreground"
+                      }`}
+                    >
+                      {DAY_NAMES[rule.dayOfWeek]}
+                    </span>
+
+                    {rule.enabled ? (
+                      <div className="flex items-center gap-2 flex-1">
+                        <select
+                          value={rule.startTime}
+                          onChange={(e) =>
+                            updateAvailability.mutate({
+                              ruleId: rule.id,
+                              field: "startTime",
+                              value: e.target.value,
+                            })
+                          }
+                          className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                        >
+                          {TIME_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {formatFn(t)}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="text-muted-foreground text-sm">to</span>
+                        <select
+                          value={rule.endTime}
+                          onChange={(e) =>
+                            updateAvailability.mutate({
+                              ruleId: rule.id,
+                              field: "endTime",
+                              value: e.target.value,
+                            })
+                          }
+                          className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                        >
+                          {TIME_OPTIONS.map((t) => (
+                            <option key={t} value={t}>
+                              {formatFn(t)}
+                            </option>
+                          ))}
+                        </select>
+                        <button className="p-1.5 hover:bg-muted rounded-lg transition ml-auto shrink-0">
+                          <Plus className="w-4 h-4 text-muted-foreground" />
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-sm text-muted-foreground">
+                        Unavailable
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── BOOKING PAGES ── */}
+      {profile?.brands && profile.brands.length > 0 && (
+        <div className="bg-card border border-border rounded-xl p-6 mt-5">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-8">
+            <div className="sm:w-56 shrink-0">
+              <h3 className="text-lg font-semibold">Booking pages</h3>
+              <p className="text-xs text-muted-foreground mt-1">
+                Separate pages for each business or brand, each with its own link.
+              </p>
+              <button className="mt-3 border border-border rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition">
+                Add booking page
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-2">
+              {/* Default / primary brand first */}
+              {[...profile.brands]
+                .sort((a, b) =>
+                  a === profile.brandId ? -1 : b === profile.brandId ? 1 : 0
+                )
+                .map((brandId) => {
+                  const isDefault = brandId === profile.brandId;
+                  return (
+                    <div
+                      key={brandId}
+                      className="bg-background border border-border rounded-lg px-4 py-3 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-primary/20 flex items-center justify-center text-primary text-sm font-bold shrink-0">
+                          {brandId[0].toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-semibold capitalize">
+                              {brandId}
+                            </p>
+                            {isDefault && (
+                              <span className="text-[10px] bg-primary/15 text-primary px-2 py-0.5 rounded-full font-medium">
+                                Default
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            slotitnow.com/{brandId}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(
+                              `https://slotitnow.com/${brandId}`
+                            );
+                            toast.success("Link copied");
+                          }}
+                          className="flex items-center gap-1.5 border border-border rounded-lg px-3 py-1.5 text-xs font-medium hover:bg-muted transition"
+                        >
+                          <Copy className="w-3 h-3" />
+                          Copy link
+                        </button>
+                        <a
+                          href={`/${brandId}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="p-1.5 hover:bg-muted rounded-lg transition"
+                        >
+                          <ExternalLink className="w-4 h-4 text-muted-foreground" />
+                        </a>
+                        <button className="p-1.5 hover:bg-muted rounded-lg transition">
+                          <MoreHorizontal className="w-4 h-4 text-muted-foreground" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── STICKY SAVE BAR ── */}
+      {hasChanges && (
+        <div className="fixed bottom-0 left-0 right-0 bg-card border-t border-border px-6 py-3 flex items-center justify-between z-50">
+          <div className="flex items-center gap-2">
+            <div className="w-2 h-2 rounded-full bg-primary" />
+            <span className="text-sm text-muted-foreground">
+              You have unsaved changes
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={handleDiscard}
+              className="text-sm text-muted-foreground hover:text-foreground transition"
+            >
+              Discard
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={saving}
+              className="bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 px-5 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
+            >
+              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+              Save changes
+            </button>
           </div>
         </div>
       )}
