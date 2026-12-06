@@ -28,7 +28,9 @@ interface AuthContextType {
     email: string,
     password: string,
     displayName: string,
-    username: string
+    username: string,
+    firstName?: string,
+    lastName?: string
   ) => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -68,7 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     email: string,
     password: string,
     displayName: string,
-    username: string
+    username: string,
+    firstName?: string,
+    lastName?: string
   ) {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
     await updateProfile(cred.user, { displayName });
@@ -77,7 +81,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const userProfile: UserProfile = {
       uid: cred.user.uid,
       email,
+      firstName: firstName || displayName.split(" ")[0] || displayName,
+      lastName: lastName || displayName.split(" ").slice(1).join(" ") || "",
       displayName,
+      appName: "slotitnow.com",
       username: username.toLowerCase(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       plan: "free",

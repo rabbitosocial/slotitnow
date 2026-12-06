@@ -14,7 +14,8 @@ export default function SignupPage() {
   const router = useRouter();
   const { user, signUp } = useAuth();
 
-  const [displayName, setDisplayName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
@@ -68,6 +69,10 @@ export default function SignupPage() {
       setError("Username must be at least 3 characters (letters, numbers, hyphens)");
       return;
     }
+    if (!firstName.trim() || !lastName.trim()) {
+      setError("First and last name are required");
+      return;
+    }
     if (password.length < 8) {
       setError("Password must be at least 8 characters");
       return;
@@ -87,7 +92,8 @@ export default function SignupPage() {
         return;
       }
 
-      await signUp(email, password, displayName, slug);
+      const displayName = `${firstName.trim()} ${lastName.trim()}`;
+      await signUp(email, password, displayName, slug, firstName.trim(), lastName.trim());
 
       // Reserve the username
       const { setDoc: setDocFn } = await import("firebase/firestore");
@@ -139,16 +145,29 @@ export default function SignupPage() {
             </div>
           )}
 
-          <div>
-            <label className="block text-sm font-medium mb-1.5">Name</label>
-            <input
-              type="text"
-              required
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-              placeholder="Your name"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium mb-1.5">First Name</label>
+              <input
+                type="text"
+                required
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                placeholder="First"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1.5">Last Name</label>
+              <input
+                type="text"
+                required
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                placeholder="Last"
+              />
+            </div>
           </div>
 
           <div>

@@ -3,7 +3,11 @@ import type { Timestamp } from "firebase/firestore";
 export interface UserProfile {
   uid: string;
   email: string;
+  firstName?: string;
+  lastName?: string;
   displayName: string;
+  /** The app the user signed up from */
+  appName?: string;
   username: string;
   avatarUrl?: string;
   /** Bio/intro text shown on the public booking page */
