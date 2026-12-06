@@ -77,17 +77,6 @@ export default function DashboardPage() {
 
   return (
     <div>
-      {/* Header */}
-      <div className="mb-8">
-        <h2 className="text-3xl font-bold">
-          Welcome back
-          {profile?.displayName ? `, ${profile.displayName.split(" ")[0]}` : ""}
-        </h2>
-        <p className="text-muted-foreground mt-1">
-          Here&apos;s what&apos;s coming up
-        </p>
-      </div>
-
       {/* Stats Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
         <div className="bg-card border border-border rounded-xl p-5">
