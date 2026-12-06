@@ -160,6 +160,20 @@ export default function CalendarPage() {
   // (e.g. missing Firestore index) and shouldn't hold up the page
   const isLoading = loadingMeetings;
 
+  // --- DEBUG: hardcoded test events to verify rendering in app layout ---
+  const testEvents: CalendarEvent[] = useMemo(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const mo = now.getMonth();
+    return [
+      { id: "test-1", title: "🔴 TEST: Morning Standup", start: new Date(y, mo, 6, 9, 0), end: new Date(y, mo, 6, 9, 30), status: "confirmed", guestEmail: "", calendarColor: "#FF0000", source: "crm" as const },
+      { id: "test-2", title: "🟢 TEST: Afternoon Sync", start: new Date(y, mo, 8, 14, 0), end: new Date(y, mo, 8, 15, 0), status: "confirmed", guestEmail: "", calendarColor: "#00FF00", source: "crm" as const },
+      { id: "test-3", title: "🔵 TEST: Dec 15 Review", start: new Date(y, mo, 15, 11, 0), end: new Date(y, mo, 15, 12, 0), status: "confirmed", guestEmail: "", calendarColor: "#0000FF", source: "crm" as const },
+      { id: "test-4", title: "🟡 TEST: Dec 20 Planning", start: new Date(y, mo, 20, 10, 0), end: new Date(y, mo, 20, 11, 0), status: "confirmed", guestEmail: "", calendarColor: "#FFD700", source: "crm" as const },
+      { id: "test-5", title: "🟣 TEST: Dec 25 Holiday", start: new Date(y, mo, 25, 0, 0), end: new Date(y, mo, 25, 23, 59), status: "confirmed", guestEmail: "", calendarColor: "#9C27B0", source: "crm" as const },
+    ];
+  }, []);
+
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
     // SlotIt bookings from Firestore
@@ -222,8 +236,8 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id)
     );
 
-    const allEvents = [...slotitEvents, ...dedupedCrm];
-    console.log(`[Calendar] events: ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${allEvents.length} total`);
+    const allEvents = [...testEvents, ...slotitEvents, ...dedupedCrm];
+    console.log(`[Calendar] events: ${testEvents.length} test + ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${allEvents.length} total`);
     if (dedupedCrm.length > 0) {
       console.log('[Calendar] sample CRM event:', JSON.stringify({
         id: dedupedCrm[0].id,
@@ -234,7 +248,7 @@ export default function CalendarPage() {
       }));
     }
     return allEvents;
-  }, [firestoreBookings, crmMeetings]);
+  }, [testEvents, firestoreBookings, crmMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
@@ -458,7 +472,7 @@ export default function CalendarPage() {
       {/* DEBUG: event data dump — remove after fixing */}
       <details className="mt-2 text-xs font-mono bg-muted/50 rounded-lg p-2 max-h-48 overflow-auto">
         <summary className="cursor-pointer text-muted-foreground">
-          Debug: {events.length} events (crm={crmMeetings.length} fb={firestoreBookings.length}) | brands=[{brandIds.join(",")}] | {crmError ? `ERR: ${String(crmError)}` : "OK"}
+          Debug: {events.length} events (test=5 crm={crmMeetings.length} fb={firestoreBookings.length}) | brands=[{brandIds.join(",")}] | {crmError ? `ERR: ${String(crmError)}` : "OK"}
         </summary>
         <div className="mt-1 space-y-0.5">
           {events.slice(0, 20).map((e) => (
