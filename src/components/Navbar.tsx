@@ -55,10 +55,10 @@ export function Navbar() {
           <>
             {user ? (
               <Link
-                href="/overview"
+                href="/calendar"
                 className="bg-primary text-primary-foreground hover:opacity-90 px-6 py-2.5 rounded-lg font-medium text-[15px] transition"
               >
-                Dashboard
+                Calendar
               </Link>
             ) : (
               <>
@@ -119,11 +119,11 @@ export function Navbar() {
               <>
                 {user ? (
                   <Link
-                    href="/overview"
+                    href="/calendar"
                     onClick={() => setMobileOpen(false)}
                     className="bg-primary text-primary-foreground hover:opacity-90 px-4 py-2.5 rounded-lg font-medium text-sm transition text-center"
                   >
-                    Dashboard
+                    Calendar
                   </Link>
                 ) : (
                   <>
