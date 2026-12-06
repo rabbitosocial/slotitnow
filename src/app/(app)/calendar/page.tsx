@@ -88,9 +88,10 @@ export default function CalendarPage() {
       : [];
 
   // 1) Fetch SlotIt bookings from Firestore
-  const { data: firestoreBookings = [], isLoading: loadingBookings } = useQuery({
+  const { data: firestoreBookings = [], isLoading: loadingBookings, error: bookingsError } = useQuery({
     queryKey: ["bookings", "calendar", profile?.uid, date.getFullYear(), date.getMonth()],
     enabled: !!profile?.uid,
+    retry: false, // Don't retry — fails fast if index is missing
     queryFn: async () => {
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
@@ -150,7 +151,9 @@ export default function CalendarPage() {
     },
   });
 
-  const isLoading = loadingBookings || loadingMeetings;
+  // Only block on CRM meetings loading — bookings query may fail
+  // (e.g. missing Firestore index) and shouldn't hold up the page
+  const isLoading = loadingMeetings;
 
   // --- TEST DATA (remove once calendar works) ---
   const testEvents: CalendarEvent[] = useMemo(() => [
@@ -337,7 +340,7 @@ export default function CalendarPage() {
     : " | no meetings";
   const loadingInfo = `loading=[bookings:${loadingBookings},meetings:${loadingMeetings}] status=${crmStatus} fetch=${crmFetchStatus} testEvents=${testEvents.length}`;
   const profileInfo = `profile=${profile ? `uid=${profile.uid?.substring(0,8)} brands=${brandIds.length}` : 'null'}`;
-  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length} | ${loadingInfo} | ${profileInfo}${sampleInfo}${crmError ? ` | ERR: ${String(crmError)}` : ""}`;
+  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length} | ${loadingInfo} | ${profileInfo}${sampleInfo}${crmError ? ` | CRM-ERR: ${String(crmError)}` : ""}${bookingsError ? ` | BOOKINGS-ERR: ${String(bookingsError).substring(0, 80)}` : ""}`;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
