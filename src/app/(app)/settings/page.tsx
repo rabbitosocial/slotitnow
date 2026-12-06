@@ -8,6 +8,8 @@ import {
   Timestamp,
   collection,
   getDocs,
+  query,
+  where,
 } from "firebase/firestore";
 import { db } from "@/lib/firestore";
 import {
@@ -24,6 +26,11 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AvailabilityRule } from "@/lib/types";
 
 const storage = getStorage(app);
+
+const RESERVED_ROUTES = new Set([
+  "calendar", "events", "settings", "availability", "billing",
+  "overview", "login", "signup", "pricing", "api", "admin",
+]);
 
 const TIMEZONES = [
   "America/Toronto",
@@ -80,9 +87,12 @@ export default function SettingsPage() {
 
   const [displayName, setDisplayName] = useState(profile?.displayName || "");
   const [bio, setBio] = useState(profile?.bio || "");
+  const [username, setUsername] = useState(profile?.username || "");
   const [timezone, setTimezone] = useState(profile?.timezone || "");
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [checkingUsername, setCheckingUsername] = useState(false);
 
   // Availability data
   const { data: rules = [], isLoading: loadingAvailability } = useQuery({
@@ -154,13 +164,42 @@ export default function SettingsPage() {
     }
   }
 
+  async function checkUsernameAvailable(value: string): Promise<boolean> {
+    const slug = value.toLowerCase().trim();
+    if (!slug) return false;
+    if (slug.length < 3) { setUsernameError("Username must be at least 3 characters"); return false; }
+    if (!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug) && slug.length > 1) {
+      setUsernameError("Only lowercase letters, numbers, and hyphens"); return false;
+    }
+    if (RESERVED_ROUTES.has(slug)) { setUsernameError("This username is reserved"); return false; }
+    // Same as current — no change needed
+    if (slug === profile?.username) { setUsernameError(null); return true; }
+    setCheckingUsername(true);
+    try {
+      const snap = await getDocs(query(collection(db, "users"), where("username", "==", slug)));
+      if (!snap.empty) { setUsernameError("Username already taken"); return false; }
+      setUsernameError(null);
+      return true;
+    } catch {
+      setUsernameError("Could not verify username"); return false;
+    } finally {
+      setCheckingUsername(false);
+    }
+  }
+
   async function handleSave() {
     if (!profile) return;
+    const slug = username.toLowerCase().trim();
+    if (slug !== profile.username) {
+      const available = await checkUsernameAvailable(slug);
+      if (!available) return;
+    }
     setSaving(true);
     try {
       await updateDoc(doc(db, "users", profile.uid), {
         displayName,
         bio: bio.trim() || null,
+        username: slug || profile.username,
         timezone,
         updatedAt: Timestamp.now(),
       });
@@ -265,19 +304,32 @@ export default function SettingsPage() {
           </div>
           <div>
             <label className="block text-xs font-medium text-muted-foreground mb-1">
-              Booking link
+              Username
             </label>
-            <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
+            <div className={`flex items-center bg-background border rounded-lg overflow-hidden ${
+              usernameError ? "border-red-500" : "border-border"
+            }`}>
               <span className="text-muted-foreground text-xs pl-3 select-none whitespace-nowrap">
                 slotitnow.com/
               </span>
               <input
                 type="text"
-                value={profile?.brandId || profile?.username || ""}
-                disabled
-                className="flex-1 bg-transparent py-2 pr-3 text-sm text-muted-foreground cursor-not-allowed min-w-0"
+                value={username}
+                onChange={(e) => {
+                  const v = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+                  setUsername(v);
+                  setUsernameError(null);
+                }}
+                className="flex-1 bg-transparent py-2 pr-3 text-sm text-foreground min-w-0 focus:outline-none"
+                placeholder="your-username"
               />
+              {checkingUsername && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground mr-2 shrink-0" />
+              )}
             </div>
+            {usernameError && (
+              <p className="text-xs text-red-500 mt-1">{usernameError}</p>
+            )}
           </div>
         </div>
 
