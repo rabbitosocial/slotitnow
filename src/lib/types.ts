@@ -14,6 +14,8 @@ export interface UserProfile {
   stripeSubscriptionId?: string;
   /** Rabbito brand ID — links this user to the Rabbito CRM API */
   brandId?: string;
+  /** All Rabbito brands the user has access to */
+  brands?: string[];
   onboardingComplete: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;

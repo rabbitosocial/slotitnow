@@ -63,21 +63,31 @@ export default function CalendarPage() {
   const [editorEnd, setEditorEnd] = useState<Date | null>(null);
   const [connectingCalendar, setConnectingCalendar] = useState(false);
 
-  // Fetch meetings from Rabbito CRM API
+  // All brand IDs the user has access to
+  const brandIds = profile?.brands?.length
+    ? profile.brands
+    : profile?.brandId
+      ? [profile.brandId]
+      : [];
+
+  // Fetch meetings from Rabbito CRM API across all brands
   const { data: meetings = [], isLoading } = useQuery({
-    queryKey: ["meetings", "calendar", profile?.brandId, date.getFullYear(), date.getMonth()],
-    enabled: !!profile?.brandId,
+    queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
+    enabled: brandIds.length > 0,
     queryFn: async () => {
-      // Fetch a wide range around the current view
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
-      const res = await listMeetings({
-        brandId: profile!.brandId!,
-        from: from.toISOString(),
-        to: to.toISOString(),
-        limit: 200,
-      });
-      return res.data;
+      const results = await Promise.all(
+        brandIds.map((brandId) =>
+          listMeetings({
+            brandId,
+            from: from.toISOString(),
+            to: to.toISOString(),
+            limit: 200,
+          }).catch(() => ({ data: [] as Meeting[] }))
+        )
+      );
+      return results.flatMap((r) => r.data);
     },
   });
 

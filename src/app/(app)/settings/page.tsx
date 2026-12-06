@@ -256,6 +256,41 @@ export default function SettingsPage() {
           </button>
         </div>
       </div>
+
+      {/* Connected Accounts */}
+      {profile?.brands && profile.brands.length > 0 && (
+        <div className="bg-card border border-border rounded-xl p-6 max-w-2xl mt-6">
+          <h3 className="text-lg font-semibold mb-1">Connected Accounts</h3>
+          <p className="text-sm text-muted-foreground mb-4">
+            Rabbito brands linked to your SlotIt calendar
+          </p>
+          <div className="space-y-2">
+            {profile.brands.map((brandId) => (
+              <div
+                key={brandId}
+                className="flex items-center justify-between bg-background border border-border rounded-lg px-4 py-3"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-sm font-bold">
+                    {brandId[0].toUpperCase()}
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">{brandId}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {brandId === profile.brandId ? "Primary" : "Connected"}
+                    </p>
+                  </div>
+                </div>
+                {brandId === profile.brandId && (
+                  <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+                    Active
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
