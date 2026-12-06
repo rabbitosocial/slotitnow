@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import { STRIPE_PRODUCTS } from "@/lib/stripe";
+import { Navbar } from "@/components/Navbar";
 
 function CheckIcon() {
   return (
@@ -35,24 +38,7 @@ export default function PricingPage() {
   return (
     <main className="min-h-screen bg-background text-foreground">
       <div className="max-w-6xl mx-auto px-6 py-20">
-        <nav className="flex items-center justify-between mb-20">
-          <Link href="/">
-            <h1 className="text-2xl font-bold">
-              Slot<span className="text-primary">It</span>
-            </h1>
-          </Link>
-          <div className="flex gap-4 items-center">
-            <Link href="/login" className="text-muted-foreground hover:text-foreground transition">
-              Log in
-            </Link>
-            <Link
-              href="/signup"
-              className="bg-primary text-primary-foreground hover:opacity-90 px-5 py-2 rounded-lg font-medium transition"
-            >
-              Get Started
-            </Link>
-          </div>
-        </nav>
+        <Navbar />
 
         <div className="text-center mb-16">
           <h2 className="text-4xl md:text-5xl font-bold mb-4">

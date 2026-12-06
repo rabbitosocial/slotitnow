@@ -1,0 +1,57 @@
+import type { Timestamp } from "firebase/firestore";
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  username: string;
+  avatarUrl?: string;
+  timezone: string;
+  plan: "free" | "pro" | "team";
+  stripeCustomerId?: string;
+  stripeSubscriptionId?: string;
+  onboardingComplete: boolean;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface AvailabilityRule {
+  id: string;
+  dayOfWeek: number; // 0=Sunday … 6=Saturday
+  startTime: string; // "09:00"
+  endTime: string;   // "17:00"
+  enabled: boolean;
+}
+
+export interface EventType {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  duration: number; // minutes
+  bufferBefore: number;
+  bufferAfter: number;
+  color: string;
+  location: "google_meet" | "phone" | "in_person" | "custom";
+  customLocation?: string;
+  maxBookingsPerDay?: number;
+  active: boolean;
+  createdAt: Timestamp;
+}
+
+export interface Booking {
+  id: string;
+  hostUid: string;
+  eventTypeId: string;
+  guestName: string;
+  guestEmail: string;
+  guestTimezone: string;
+  startTime: Timestamp;
+  endTime: Timestamp;
+  status: "confirmed" | "cancelled" | "rescheduled";
+  meetLink?: string;
+  googleEventId?: string;
+  cancelToken: string;
+  notes?: string;
+  createdAt: Timestamp;
+}

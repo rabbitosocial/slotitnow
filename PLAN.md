@@ -163,19 +163,29 @@ interface Team {
 
 ## 3. Auth Flow (Firebase Auth)
 
+### reCAPTCHA v3
+- All public forms (signup, login, booking) protected by Google reCAPTCHA v3
+- Invisible — no user friction, score-based bot detection
+- Client: load reCAPTCHA script, get token before submit
+- Server: verify token via `https://www.google.com/recaptcha/api/siteverify`
+- Reject submissions with score < 0.5
+- Env vars: `NEXT_PUBLIC_RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY`
+
 ### Registration (`/signup`)
 1. User enters email, password, display name
-2. Firebase `createUserWithEmailAndPassword()`
-3. User picks a unique username (validated against Firestore)
-4. Create Firestore `users` doc with plan: "free"
-5. Create default availability rules (Mon-Fri 9am-5pm)
-6. Create a default event type ("30 Minute Meeting")
-7. Redirect to `/dashboard`
+2. reCAPTCHA v3 token generated + verified server-side
+3. Firebase `createUserWithEmailAndPassword()`
+4. User picks a unique username (validated against Firestore)
+5. Create Firestore `users` doc with plan: "free"
+6. Create default availability rules (Mon-Fri 9am-5pm)
+7. Create a default event type ("30 Minute Meeting")
+8. Redirect to `/dashboard`
 
 ### Login (`/login`)
-1. Email/password via Firebase `signInWithEmailAndPassword()`
-2. Google Sign-In option via `signInWithPopup()` (optional, Phase 1 nice-to-have)
-3. Redirect to `/dashboard`
+1. reCAPTCHA v3 token generated + verified server-side
+2. Email/password via Firebase `signInWithEmailAndPassword()`
+3. Google Sign-In option via `signInWithPopup()` (optional, Phase 1 nice-to-have)
+4. Redirect to `/dashboard`
 
 ### Session Management
 - Firebase Auth token in client-side context (React Context / Provider)
@@ -234,13 +244,15 @@ Available Slots = Availability Rules
 2. Guest picks a date → available time slots load
 3. Guest picks a time slot
 4. Guest enters: name, email, timezone, optional notes
-5. Submit → `POST /api/bookings`
+5. reCAPTCHA v3 token generated + verified server-side
+6. Submit → `POST /api/bookings`
 6. Backend:
-   a. Re-verify slot is still available (prevent race condition)
-   b. Create booking in Firestore
-   c. Generate Google Meet link (via Google Calendar API, if host is Pro+)
-   d. Send confirmation email to guest + host (with .ics attachment)
-   e. Return booking confirmation
+   a. Verify reCAPTCHA v3 score (reject bots)
+   b. Re-verify slot is still available (prevent race condition)
+   c. Create booking in Firestore
+   d. Generate Google Meet link (via Google Calendar API, if host is Pro+)
+   e. Send confirmation email to guest + host (with .ics attachment)
+   f. Return booking confirmation
 7. Redirect to `/booking/confirm/{id}` — shows details + "Add to Calendar" link
 
 ### Cancel/Reschedule
@@ -358,6 +370,7 @@ NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY → Client-side
 - [ ] `/dashboard` overview page (placeholder)
 - [ ] Firestore security rules (basic)
 - [ ] Shared nav component (public pages)
+- [ ] reCAPTCHA v3 setup (site key, server verification helper)
 
 ### Sprint 2: Event Types + Availability (Week 2)
 - [ ] `/dashboard/events` — list event types
@@ -415,6 +428,7 @@ NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=slotitnow.firebaseapp.com
 NEXT_PUBLIC_FIREBASE_PROJECT_ID=slotitnow
 NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_...
 NEXT_PUBLIC_APP_URL=https://slotitnow.com
+NEXT_PUBLIC_RECAPTCHA_SITE_KEY=6L...
 ```
 
 ### Server-side (secrets)
@@ -423,6 +437,7 @@ FIREBASE_SERVICE_ACCOUNT_KEY={"type":"service_account",...}
 STRIPE_SECRET_KEY=sk_live_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 RESEND_API_KEY=re_...
+RECAPTCHA_SECRET_KEY=6L...
 ```
 
 ---
