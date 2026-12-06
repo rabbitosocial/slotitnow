@@ -84,8 +84,8 @@
 }
 
 .rbc-month-view .rbc-month-row {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 0;
+  overflow: hidden;
 }
 .rbc-button-link {
   color: hsl(var(--foreground));

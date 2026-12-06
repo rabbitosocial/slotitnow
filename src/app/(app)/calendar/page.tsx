@@ -369,6 +369,7 @@ export default function CalendarPage() {
           selectable
           eventPropGetter={eventPropGetter}
           views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
+          showAllEvents
           popup
           components={{
             toolbar: (props) => (
