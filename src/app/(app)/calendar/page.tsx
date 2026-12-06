@@ -78,6 +78,7 @@ export default function CalendarPage() {
 
   // Debug state for tracking API issues
   const [debugState, setDebugState] = useState<string>("init");
+  const [debugLog, setDebugLog] = useState<string[]>([]);
 
   // All brand IDs the user has access to
   const brandIds = profile?.brands?.length
@@ -106,10 +107,11 @@ export default function CalendarPage() {
   });
 
   // 2) Fetch CRM meetings (Google Calendar synced) across all brands via CRM API
-  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError } = useQuery({
+  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError, status: crmStatus, fetchStatus: crmFetchStatus } = useQuery({
     queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
     enabled: brandIds.length > 0,
     queryFn: async () => {
+      setDebugLog(prev => [...prev, `queryFn started, brands=${brandIds.join(',')}`]);
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
 
@@ -140,7 +142,10 @@ export default function CalendarPage() {
       const debugParts = brandResults.map(
         (b) => `${b.brand}:${b.count}${b.error ? `(ERR:${b.error.substring(0, 50)})` : ""}`
       );
-      setDebugState(`brands=[${debugParts.join(", ")}] total=${allMeetings.length}`);
+      const debugMsg = `brands=[${debugParts.join(", ")}] total=${allMeetings.length}`;
+      setDebugState(debugMsg);
+      setDebugLog(prev => [...prev, debugMsg]);
+      console.log('[Calendar] queryFn result:', debugMsg);
       return allMeetings;
     },
   });
@@ -298,13 +303,20 @@ export default function CalendarPage() {
   const sampleInfo = sampleMeeting
     ? ` | sample: ${JSON.stringify({ id: sampleMeeting.meetingId, title: sampleMeeting.title?.substring(0, 20), startTime: String(sampleMeeting.startTime)?.substring(0, 30), type: typeof sampleMeeting.startTime })}`
     : " | no meetings";
-  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length}${sampleInfo}${crmError ? ` | ERR: ${crmError}` : ""}`;
+  const loadingInfo = `loading=[bookings:${loadingBookings},meetings:${loadingMeetings}] status=${crmStatus} fetch=${crmFetchStatus}`;
+  const profileInfo = `profile=${profile ? `uid=${profile.uid?.substring(0,8)} brands=${brandIds.length}` : 'null'}`;
+  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length} | ${loadingInfo} | ${profileInfo}${sampleInfo}${crmError ? ` | ERR: ${String(crmError)}` : ""}`;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
       {/* Debug banner — remove once calendar is confirmed working */}
       <div className="mb-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/30 rounded text-xs font-mono text-yellow-200 break-all">
-        {debugInfo}
+        <div>{debugInfo}</div>
+        {debugLog.length > 0 && (
+          <div className="mt-1 pt-1 border-t border-yellow-500/20">
+            {debugLog.map((l, i) => <div key={i}>→ {l}</div>)}
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-between mb-3">
