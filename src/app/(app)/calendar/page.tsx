@@ -152,6 +152,37 @@ export default function CalendarPage() {
 
   const isLoading = loadingBookings || loadingMeetings;
 
+  // --- TEST DATA (remove once calendar works) ---
+  const testEvents: CalendarEvent[] = useMemo(() => [
+    {
+      id: "test-1",
+      title: "TEST: Morning Standup",
+      start: new Date(2026, 11, 6, 9, 0),
+      end: new Date(2026, 11, 6, 9, 30),
+      status: "confirmed",
+      guestEmail: "test@example.com",
+      source: "crm" as const,
+    },
+    {
+      id: "test-2",
+      title: "TEST: Afternoon Meeting",
+      start: new Date(2026, 11, 6, 14, 0),
+      end: new Date(2026, 11, 6, 15, 0),
+      status: "confirmed",
+      guestEmail: "test@example.com",
+      source: "crm" as const,
+    },
+    {
+      id: "test-3",
+      title: "TEST: Dec 10 Event",
+      start: new Date(2026, 11, 10, 11, 0),
+      end: new Date(2026, 11, 10, 12, 0),
+      status: "confirmed",
+      guestEmail: "test@example.com",
+      source: "crm" as const,
+    },
+  ], []);
+
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
     // SlotIt bookings from Firestore
@@ -214,8 +245,9 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id)
     );
 
-    return [...slotitEvents, ...dedupedCrm];
-  }, [firestoreBookings, crmMeetings]);
+    // Include test events so we can verify rendering works
+    return [...testEvents, ...slotitEvents, ...dedupedCrm];
+  }, [testEvents, firestoreBookings, crmMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
@@ -303,7 +335,7 @@ export default function CalendarPage() {
   const sampleInfo = sampleMeeting
     ? ` | sample: ${JSON.stringify({ id: sampleMeeting.meetingId, title: sampleMeeting.title?.substring(0, 20), startTime: String(sampleMeeting.startTime)?.substring(0, 30), type: typeof sampleMeeting.startTime })}`
     : " | no meetings";
-  const loadingInfo = `loading=[bookings:${loadingBookings},meetings:${loadingMeetings}] status=${crmStatus} fetch=${crmFetchStatus}`;
+  const loadingInfo = `loading=[bookings:${loadingBookings},meetings:${loadingMeetings}] status=${crmStatus} fetch=${crmFetchStatus} testEvents=${testEvents.length}`;
   const profileInfo = `profile=${profile ? `uid=${profile.uid?.substring(0,8)} brands=${brandIds.length}` : 'null'}`;
   const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length} | ${loadingInfo} | ${profileInfo}${sampleInfo}${crmError ? ` | ERR: ${String(crmError)}` : ""}`;
 
