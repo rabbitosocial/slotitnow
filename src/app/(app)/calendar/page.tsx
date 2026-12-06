@@ -455,6 +455,22 @@ export default function CalendarPage() {
         />
       </div>
 
+      {/* DEBUG: event data dump — remove after fixing */}
+      <details className="mt-2 text-xs font-mono bg-muted/50 rounded-lg p-2 max-h-48 overflow-auto">
+        <summary className="cursor-pointer text-muted-foreground">
+          Debug: {events.length} events (crm={crmMeetings.length} fb={firestoreBookings.length}) | brands=[{brandIds.join(",")}] | {crmError ? `ERR: ${String(crmError)}` : "OK"}
+        </summary>
+        <div className="mt-1 space-y-0.5">
+          {events.slice(0, 20).map((e) => (
+            <div key={e.id} className="text-[10px]">
+              [{e.source}] <strong>{e.title}</strong> | {e.start?.toLocaleString?.()} → {e.end?.toLocaleString?.()} | valid={String(!isNaN(e.start?.getTime?.()))}
+            </div>
+          ))}
+          {events.length === 0 && <div className="text-red-400">No events computed. CRM raw length: {crmMeetings.length}. Bookings: {firestoreBookings.length}.</div>}
+          {events.length > 20 && <div className="text-muted-foreground">...and {events.length - 20} more</div>}
+        </div>
+      </details>
+
       {/* Floating Action Button — create new event */}
       <button
         onClick={openNewEvent}
