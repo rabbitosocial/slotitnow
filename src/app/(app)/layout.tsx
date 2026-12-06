@@ -62,8 +62,10 @@ export default function DashboardLayout({
 
   if (!user) return null;
 
-  const bookingUrl = profile?.username
-    ? `slotitnow.com/${profile.username}`
+  // Use primary brandId as the booking slug, fall back to username
+  const bookingSlug = profile?.brandId || profile?.username || null;
+  const bookingUrl = bookingSlug
+    ? `slotitnow.com/${bookingSlug}`
     : null;
 
   function copyBookingUrl() {
@@ -121,7 +123,7 @@ export default function DashboardLayout({
               <Copy className="w-3 h-3 text-muted-foreground" />
             </button>
             <Link
-              href={`/${profile?.username}`}
+              href={`/${bookingSlug}`}
               target="_blank"
               className="p-1 hover:bg-accent/20 rounded transition"
               title="Open booking page"

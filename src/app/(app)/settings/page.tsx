@@ -11,7 +11,7 @@ import {
   getDownloadURL,
 } from "firebase/storage";
 import { app } from "@/lib/firebase";
-import { Loader2, Camera } from "lucide-react";
+import { Loader2, Camera, Copy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 
@@ -262,32 +262,62 @@ export default function SettingsPage() {
         <div className="bg-card border border-border rounded-xl p-6 max-w-2xl mt-6">
           <h3 className="text-lg font-semibold mb-1">Connected Accounts</h3>
           <p className="text-sm text-muted-foreground mb-4">
-            Rabbito brands linked to your SlotIt calendar
+            Each account has its own booking page. Bookings go to that account&apos;s calendar.
           </p>
           <div className="space-y-2">
-            {profile.brands.map((brandId) => (
-              <div
-                key={brandId}
-                className="flex items-center justify-between bg-background border border-border rounded-lg px-4 py-3"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-sm font-bold">
-                    {brandId[0].toUpperCase()}
+            {profile.brands.map((brandId) => {
+              const bookingUrl = `slotitnow.com/${brandId}`;
+              return (
+                <div
+                  key={brandId}
+                  className="bg-background border border-border rounded-lg px-4 py-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-sm font-bold">
+                        {brandId[0].toUpperCase()}
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium">{brandId}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {brandId === profile.brandId ? "Primary" : "Connected"}
+                        </p>
+                      </div>
+                    </div>
+                    {brandId === profile.brandId && (
+                      <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
+                        Active
+                      </span>
+                    )}
                   </div>
-                  <div>
-                    <p className="text-sm font-medium">{brandId}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {brandId === profile.brandId ? "Primary" : "Connected"}
-                    </p>
+                  {/* Booking URL */}
+                  <div className="flex items-center gap-2 mt-2 ml-11">
+                    <code className="text-xs text-accent truncate flex-1">
+                      {bookingUrl}
+                    </code>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(`https://${bookingUrl}`);
+                        toast.success(`Copied ${brandId} booking link`);
+                      }}
+                      className="p-1 hover:bg-accent/20 rounded transition"
+                      title="Copy booking link"
+                    >
+                      <Copy className="w-3.5 h-3.5 text-muted-foreground" />
+                    </button>
+                    <a
+                      href={`/${brandId}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-1 hover:bg-accent/20 rounded transition"
+                      title="Open booking page"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
+                    </a>
                   </div>
                 </div>
-                {brandId === profile.brandId && (
-                  <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
-                    Active
-                  </span>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

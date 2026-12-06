@@ -82,6 +82,8 @@ function BookingPageContent() {
   const [availability, setAvailability] = useState<AvailabilityRule[]>([]);
   const [existingBookings, setExistingBookings] = useState<Booking[]>([]);
   const [notFound, setNotFound] = useState(false);
+  /** The brand this booking page is for (may differ from the user's primary brandId) */
+  const [resolvedBrandId, setResolvedBrandId] = useState<string | null>(null);
 
   // Booking flow state
   const [step, setStep] = useState<BookingStep>("pick-event");
@@ -110,12 +112,38 @@ function BookingPageContent() {
 
     async function load() {
       try {
-        // Look up user by username
-        const usersQ = query(
-          collection(db, "users"),
-          where("username", "==", username.toLowerCase())
+        const slug = username.toLowerCase();
+
+        // 1. Try exact username match
+        let usersSnap = await getDocs(
+          query(collection(db, "users"), where("username", "==", slug))
         );
-        const usersSnap = await getDocs(usersQ);
+
+        let matchedBrand: string | null = null;
+
+        // 2. If no username match, try brand match (brands array contains this slug)
+        if (usersSnap.empty) {
+          usersSnap = await getDocs(
+            query(
+              collection(db, "users"),
+              where("brands", "array-contains", slug)
+            )
+          );
+          if (!usersSnap.empty) {
+            matchedBrand = slug;
+          }
+        }
+
+        // 3. Still nothing — try brandId field
+        if (usersSnap.empty) {
+          usersSnap = await getDocs(
+            query(collection(db, "users"), where("brandId", "==", slug))
+          );
+          if (!usersSnap.empty) {
+            matchedBrand = slug;
+          }
+        }
+
         if (usersSnap.empty) {
           setNotFound(true);
           setLoading(false);
@@ -124,6 +152,7 @@ function BookingPageContent() {
 
         const profile = usersSnap.docs[0].data() as UserProfile;
         setHostProfile(profile);
+        setResolvedBrandId(matchedBrand || profile.brandId || null);
 
         // Load event types
         const etSnap = await getDocs(
@@ -247,6 +276,7 @@ function BookingPageContent() {
       await setDoc(doc(db, "bookings", bookingId), {
         id: bookingId,
         hostUid: hostProfile.uid,
+        brandId: resolvedBrandId || hostProfile.brandId || null,
         eventTypeId: selectedEvent.id,
         guestName: guestName.trim(),
         guestEmail: guestEmail.trim(),
