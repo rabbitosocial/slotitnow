@@ -45,17 +45,6 @@ export default function RootLayout({
       >
         <Providers>
           {children}
-          <footer className="text-center py-6 text-sm text-muted-foreground border-t border-border">
-            Powered by{" "}
-            <a
-              href="https://rabbito.social"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-accent hover:text-primary underline transition"
-            >
-              Rabbito
-            </a>
-          </footer>
         </Providers>
       </body>
     </html>
