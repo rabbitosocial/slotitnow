@@ -363,7 +363,11 @@ export default function CalendarPage() {
     [events.length, view],
   );
 
+  // Render-time debug — fires every time the component renders
+  console.log(`[Calendar] RENDER: isLoading=${isLoading} events=${events.length} crmRaw=${crmMeetings.length} brands=${brandIds.length} view=${view}`);
+
   if (isLoading) {
+    console.log('[Calendar] showing loading spinner');
     return (
       <div className="flex justify-center py-16">
         <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
