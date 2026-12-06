@@ -17,7 +17,7 @@ import {
   getDownloadURL,
 } from "firebase/storage";
 import { app } from "@/lib/firebase";
-import { Loader2, Camera, Copy, ExternalLink } from "lucide-react";
+import { Loader2, Camera, Copy, ExternalLink, Star } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -430,10 +430,30 @@ export default function SettingsPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    {brandId === profile.brandId && (
+                    {brandId === profile.brandId ? (
                       <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded-full mr-1">
                         Primary
                       </span>
+                    ) : (
+                      <button
+                        onClick={async () => {
+                          if (!profile) return;
+                          try {
+                            await updateDoc(doc(db, "users", profile.uid), {
+                              brandId: brandId,
+                              updatedAt: Timestamp.now(),
+                            });
+                            await refreshProfile();
+                            toast.success(`${brandId} is now your primary account`);
+                          } catch {
+                            toast.error("Failed to update primary account");
+                          }
+                        }}
+                        className="p-1 hover:bg-accent/20 rounded transition"
+                        title="Set as primary"
+                      >
+                        <Star className="w-3.5 h-3.5 text-muted-foreground" />
+                      </button>
                     )}
                     <button
                       onClick={() => {
