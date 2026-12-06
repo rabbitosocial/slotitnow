@@ -105,28 +105,26 @@ export default function CalendarPage() {
   }
 
   return (
-    <div>
-      <div className="mb-6">
-        <h2 className="text-3xl font-bold">Calendar</h2>
-        <p className="text-muted-foreground mt-1">
-          View all your bookings
-        </p>
+    <div className="flex flex-col flex-1 min-h-0">
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <h2 className="text-2xl font-bold">Calendar</h2>
+        </div>
+        {/* Legend */}
+        <div className="flex gap-4 flex-wrap">
+          {Object.entries(EVENT_COLORS).map(([status, color]) => (
+            <div key={status} className="flex items-center gap-1.5 text-xs">
+              <div
+                className="w-3 h-3 rounded-full"
+                style={{ backgroundColor: color }}
+              />
+              <span className="capitalize text-muted-foreground">{status}</span>
+            </div>
+          ))}
+        </div>
       </div>
 
-      {/* Legend */}
-      <div className="flex gap-4 mb-4 flex-wrap">
-        {Object.entries(EVENT_COLORS).map(([status, color]) => (
-          <div key={status} className="flex items-center gap-1.5 text-xs">
-            <div
-              className="w-3 h-3 rounded-full"
-              style={{ backgroundColor: color }}
-            />
-            <span className="capitalize text-muted-foreground">{status}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="bg-card border border-border rounded-xl p-4" style={{ height: 700 }}>
+      <div className="bg-card border border-border rounded-xl p-4 flex-1 min-h-0">
         <Calendar
           localizer={localizer}
           events={events}
