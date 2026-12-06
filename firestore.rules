@@ -3,26 +3,27 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Users collection: authenticated users can read/write their own doc
+    // Users collection
     match /users/{userId} {
+      // Owner: full read/write
       allow read, write: if request.auth != null && request.auth.uid == userId;
+      // Public: read user profiles (for booking pages)
+      allow read: if true;
 
-      // Sub-collections (availability, eventTypes, settings)
+      // Sub-collections (availability, eventTypes, settings, etc.)
       match /{subcollection}/{docId} {
+        // Owner: full read/write on all subcollections
         allow read, write: if request.auth != null && request.auth.uid == userId;
+        // Public: read eventTypes + availability (needed by booking page)
+        allow read: if subcollection in ['eventTypes', 'availability'];
       }
     }
 
-    // Public profiles - anyone can read (for booking pages)
-    match /users/{userId} {
-      allow read: if true;
-    }
-
-    // Bookings: authenticated users can read their own bookings
+    // Bookings
     match /bookings/{bookingId} {
-      allow read: if request.auth != null &&
-        (resource.data.hostUid == request.auth.uid || resource.data.guestEmail == request.auth.token.email);
-      allow create: if true; // Public booking creation
+      // Public: read (conflict detection) and create (guests book without auth)
+      allow read, create: if true;
+      // Owner: update and delete their own bookings
       allow update, delete: if request.auth != null && resource.data.hostUid == request.auth.uid;
     }
   }
