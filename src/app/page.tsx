@@ -129,21 +129,30 @@ export default function Home() {
           <p className="text-xs sm:text-sm text-muted-foreground mb-4 sm:mb-6">
             Connects with
           </p>
-          <div className="flex flex-wrap justify-center gap-3 sm:gap-4 items-center text-muted-foreground">
+          <div className="flex flex-wrap justify-center gap-3 sm:gap-4 items-center">
             {[
-              "Google Calendar",
-              "Outlook",
-              "Zoom",
-              "Google Meet",
-              "Slack",
-              "Stripe",
-            ].map((name) => (
-              <span
-                key={name}
-                className="text-xs sm:text-sm font-medium bg-card border border-border px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg"
+              { name: "Google Calendar", logo: "/integrations/google-calendar.svg" },
+              { name: "Outlook", logo: "/integrations/outlook.svg" },
+              { name: "Zoom", logo: "/integrations/zoom.svg" },
+              { name: "Google Meet", logo: "/integrations/google-meet.svg" },
+              { name: "Slack", logo: "/integrations/slack.svg" },
+              { name: "Stripe", logo: "/integrations/stripe.svg" },
+            ].map((item) => (
+              <div
+                key={item.name}
+                className="flex items-center gap-2 bg-card border border-border px-3 sm:px-4 py-2 sm:py-2.5 rounded-lg"
               >
-                {name}
-              </span>
+                <Image
+                  src={item.logo}
+                  alt={item.name}
+                  width={24}
+                  height={24}
+                  className="w-5 h-5 sm:w-6 sm:h-6"
+                />
+                <span className="text-xs sm:text-sm font-medium text-muted-foreground">
+                  {item.name}
+                </span>
+              </div>
             ))}
           </div>
         </div>

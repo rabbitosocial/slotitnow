@@ -17,12 +17,12 @@ export function Navbar() {
         <Image
           src="/mark-dark.svg"
           alt="SlotIt"
-          width={40}
-          height={40}
-          className="w-9 h-9 sm:w-10 sm:h-10"
+          width={48}
+          height={48}
+          className="w-10 h-10 sm:w-12 sm:h-12"
           priority
         />
-        <span className="text-2xl sm:text-[1.7rem] font-bold tracking-tight">
+        <span className="text-[1.7rem] sm:text-[2rem] font-bold tracking-tight">
           Slot<span className="text-gold">It</span>
         </span>
       </Link>
