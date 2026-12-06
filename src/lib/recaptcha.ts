@@ -4,6 +4,7 @@ const SITE_KEY = process.env.NEXT_PUBLIC_RECAPTCHA_SITE_KEY || "";
 export function loadRecaptcha(): Promise<void> {
   return new Promise((resolve, reject) => {
     if (typeof window === "undefined") return resolve();
+    if (!SITE_KEY) return resolve(); // Skip if no site key configured
     if (document.getElementById("recaptcha-v3")) return resolve();
 
     const script = document.createElement("script");
@@ -18,6 +19,9 @@ export function loadRecaptcha(): Promise<void> {
 
 /** Get reCAPTCHA v3 token for a given action */
 export async function getRecaptchaToken(action: string): Promise<string> {
+  // Skip reCAPTCHA when no site key is configured (dev/early launch)
+  if (!SITE_KEY) return "skip";
+
   await loadRecaptcha();
   return new Promise((resolve, reject) => {
     window.grecaptcha.ready(() => {
