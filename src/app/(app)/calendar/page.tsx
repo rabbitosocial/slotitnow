@@ -161,18 +161,43 @@ export default function CalendarPage() {
     }));
 
     // CRM meetings (Google Calendar etc.)
-    const crmEvents: CalendarEvent[] = crmMeetings.map((m: Meeting) => ({
-      id: m.meetingId,
-      title: m.title || m.guestName || "Meeting",
-      start: new Date(m.startTime),
-      end: m.endTime
-        ? new Date(m.endTime)
-        : new Date(new Date(m.startTime).getTime() + 30 * 60000),
-      status: m.status === "canceled" ? "cancelled" : "confirmed",
-      guestEmail: m.guestEmail || "",
-      calendarColor: m.calendarColor,
-      source: "crm" as const,
-    }));
+    // Guard: some CRM responses may have startTime as a Timestamp object
+    // instead of ISO string. Parse safely and skip invalid dates.
+    const crmEvents: CalendarEvent[] = [];
+    for (const m of crmMeetings) {
+      const rawStart = m.startTime;
+      const rawEnd = m.endTime;
+      // Handle Firestore Timestamp objects ({_seconds, _nanoseconds}) or ISO strings
+      const startDate = typeof rawStart === "string"
+        ? new Date(rawStart)
+        : rawStart && typeof rawStart === "object" && "_seconds" in (rawStart as Record<string, unknown>)
+          ? new Date((rawStart as unknown as { _seconds: number })._seconds * 1000)
+          : new Date(rawStart as string);
+      const endDate = rawEnd
+        ? typeof rawEnd === "string"
+          ? new Date(rawEnd)
+          : rawEnd && typeof rawEnd === "object" && "_seconds" in (rawEnd as Record<string, unknown>)
+            ? new Date((rawEnd as unknown as { _seconds: number })._seconds * 1000)
+            : new Date(rawEnd as string)
+        : new Date(startDate.getTime() + 30 * 60000);
+
+      // Skip events with invalid dates
+      if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+        console.warn("[Calendar] Skipping meeting with invalid date:", m.meetingId, rawStart, rawEnd);
+        continue;
+      }
+
+      crmEvents.push({
+        id: m.meetingId,
+        title: m.title || m.guestName || "Meeting",
+        start: startDate,
+        end: endDate,
+        status: m.status === "canceled" ? "cancelled" : "confirmed",
+        guestEmail: m.guestEmail || "",
+        calendarColor: m.calendarColor,
+        source: "crm" as const,
+      });
+    }
 
     // Deduplicate: if a CRM meeting has a matching googleEventId in a booking, prefer CRM
     const googleEventIds = new Set(
@@ -269,7 +294,11 @@ export default function CalendarPage() {
   }
 
   // Debug banner — remove once calendar is confirmed working
-  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length} | uid=${profile?.uid ? "✓" : "✗"}${crmError ? ` | QUERY_ERR: ${crmError}` : ""}`;
+  const sampleMeeting = crmMeetings[0];
+  const sampleInfo = sampleMeeting
+    ? ` | sample: ${JSON.stringify({ id: sampleMeeting.meetingId, title: sampleMeeting.title?.substring(0, 20), startTime: String(sampleMeeting.startTime)?.substring(0, 30), type: typeof sampleMeeting.startTime })}`
+    : " | no meetings";
+  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length}${sampleInfo}${crmError ? ` | ERR: ${crmError}` : ""}`;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
