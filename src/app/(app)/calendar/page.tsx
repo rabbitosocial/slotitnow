@@ -17,9 +17,9 @@ import {
   ChevronRight,
   Loader2,
   Plus,
-  CalendarPlus,
   RefreshCw,
 } from "lucide-react";
+import Image from "next/image";
 import { getGoogleCalendarAuthUrl, syncGoogleCalendar } from "@/lib/api/google-calendar";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
 import { EventEditorModal } from "@/components/meetings/EventEditorModal";
@@ -215,7 +215,13 @@ export default function CalendarPage() {
             {connectingCalendar ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <CalendarPlus className="w-3.5 h-3.5" />
+              <Image
+                src="/integrations/google-calendar.svg"
+                alt="Google Calendar"
+                width={14}
+                height={14}
+                className="w-3.5 h-3.5"
+              />
             )}
             Connect Calendar
           </button>
