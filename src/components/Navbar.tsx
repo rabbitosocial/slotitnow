@@ -17,18 +17,18 @@ export function Navbar() {
         <Image
           src="/mark-dark.svg"
           alt="SlotIt"
-          width={32}
-          height={32}
-          className="w-8 h-8"
+          width={40}
+          height={40}
+          className="w-9 h-9 sm:w-10 sm:h-10"
           priority
         />
-        <span className="text-xl font-bold tracking-tight">
+        <span className="text-2xl sm:text-[1.7rem] font-bold tracking-tight">
           Slot<span className="text-gold">It</span>
         </span>
       </Link>
 
       {/* Desktop nav links */}
-      <div className="hidden md:flex gap-6 items-center text-sm">
+      <div className="hidden md:flex gap-7 items-center text-[15px]">
         <Link
           href="/#features"
           className="text-muted-foreground hover:text-foreground transition"
@@ -56,7 +56,7 @@ export function Navbar() {
             {user ? (
               <Link
                 href="/dashboard"
-                className="bg-primary text-primary-foreground hover:opacity-90 px-5 py-2 rounded-lg font-medium text-sm transition"
+                className="bg-primary text-primary-foreground hover:opacity-90 px-6 py-2.5 rounded-lg font-medium text-[15px] transition"
               >
                 Dashboard
               </Link>
@@ -64,13 +64,13 @@ export function Navbar() {
               <>
                 <Link
                   href="/login"
-                  className="text-muted-foreground hover:text-foreground transition text-sm"
+                  className="text-muted-foreground hover:text-foreground transition text-[15px]"
                 >
                   Sign in
                 </Link>
                 <Link
                   href="/signup"
-                  className="bg-primary text-primary-foreground hover:opacity-90 px-5 py-2 rounded-lg font-medium text-sm transition"
+                  className="bg-primary text-primary-foreground hover:opacity-90 px-6 py-2.5 rounded-lg font-medium text-[15px] transition"
                 >
                   Get your link
                 </Link>
