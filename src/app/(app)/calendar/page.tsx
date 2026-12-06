@@ -149,6 +149,37 @@ export default function CalendarPage() {
   // (e.g. missing Firestore index) and shouldn't hold up the page
   const isLoading = loadingMeetings;
 
+  // --- DEBUG: hard-coded test events to verify month-view rendering ---
+  const testEvents: CalendarEvent[] = useMemo(() => [
+    {
+      id: "test-1",
+      title: "TEST: Morning Standup",
+      start: new Date(2026, 11, 6, 9, 0),
+      end: new Date(2026, 11, 6, 9, 30),
+      status: "confirmed",
+      guestEmail: "test@example.com",
+      source: "crm" as const,
+    },
+    {
+      id: "test-2",
+      title: "TEST: Afternoon Meeting",
+      start: new Date(2026, 11, 6, 14, 0),
+      end: new Date(2026, 11, 6, 15, 0),
+      status: "confirmed",
+      guestEmail: "test@example.com",
+      source: "crm" as const,
+    },
+    {
+      id: "test-3",
+      title: "TEST: Dec 10 Event",
+      start: new Date(2026, 11, 10, 11, 0),
+      end: new Date(2026, 11, 10, 12, 0),
+      status: "confirmed",
+      guestEmail: "test@example.com",
+      source: "crm" as const,
+    },
+  ], []);
+
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
     // SlotIt bookings from Firestore
@@ -211,9 +242,10 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id)
     );
 
-    console.log(`[Calendar] events: ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${slotitEvents.length + dedupedCrm.length} total`);
-    return [...slotitEvents, ...dedupedCrm];
-  }, [firestoreBookings, crmMeetings]);
+    const allEvents = [...testEvents, ...slotitEvents, ...dedupedCrm];
+    console.log(`[Calendar] events: ${testEvents.length} test + ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${allEvents.length} total`);
+    return allEvents;
+  }, [testEvents, firestoreBookings, crmMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
