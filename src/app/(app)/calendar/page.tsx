@@ -68,9 +68,15 @@ interface CalendarEvent {
  * Fetch meetings from the server-side API route which queries Firestore
  * directly. This bypasses the CRM REST API and its per-brand auth layer.
  */
-async function fetchCalendarMeetings(from: Date, to: Date): Promise<{ data: Meeting[]; brands: string[] }> {
+interface CalendarMeetingsResult {
+  data: Meeting[];
+  brands: string[];
+  debug?: Record<string, unknown>;
+}
+
+async function fetchCalendarMeetings(from: Date, to: Date): Promise<CalendarMeetingsResult> {
   const token = await auth.currentUser?.getIdToken();
-  if (!token) return { data: [], brands: [] };
+  if (!token) return { data: [], brands: [], debug: { error: "no auth token" } };
 
   const params = new URLSearchParams({
     from: from.toISOString(),
@@ -85,7 +91,7 @@ async function fetchCalendarMeetings(from: Date, to: Date): Promise<{ data: Meet
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     console.error("[Calendar] Server meetings error:", res.status, err);
-    return { data: [], brands: [] };
+    return { data: [], brands: [], debug: { error: `HTTP ${res.status}`, ...err } };
   }
 
   return res.json();
@@ -143,6 +149,7 @@ export default function CalendarPage() {
 
   const crmMeetings = meetingsResult?.data ?? [];
   const serverBrands = meetingsResult?.brands ?? [];
+  const serverDebug = meetingsResult?.debug;
   const isLoading = loadingBookings || loadingMeetings;
 
   // Merge both sources into calendar events
@@ -267,7 +274,7 @@ export default function CalendarPage() {
   }
 
   // Debug banner — remove once calendar is confirmed working
-  const debugInfo = `brands: [${serverBrands.join(", ")}] | uid: ${profile?.uid ? "✓" : "✗"} | CRM meetings: ${crmMeetings.length} | bookings: ${firestoreBookings.length}${crmError ? ` | ERROR: ${crmError}` : ""}`;
+  const debugInfo = `brands: [${serverBrands.join(", ")}] | uid: ${profile?.uid ? "✓" : "✗"} | meetings: ${crmMeetings.length} | bookings: ${firestoreBookings.length}${serverDebug?.method ? ` | method: ${serverDebug.method}` : ""}${serverDebug?.brandErrors ? ` | errors: ${JSON.stringify(serverDebug.brandErrors)}` : ""}${serverDebug?.error ? ` | ERROR: ${serverDebug.error}` : ""}${crmError ? ` | QUERY_ERR: ${crmError}` : ""}`;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
