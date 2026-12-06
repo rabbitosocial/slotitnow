@@ -81,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       username: username.toLowerCase(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       plan: "free",
+      brandId: `slotitnow-${cred.user.uid}`,
       onboardingComplete: false,
       createdAt: now,
       updatedAt: now,

@@ -1,11 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { doc, updateDoc, Timestamp } from "firebase/firestore";
 import { db } from "@/lib/firestore";
-import { Loader2 } from "lucide-react";
+import {
+  getStorage,
+  ref,
+  uploadBytes,
+  getDownloadURL,
+} from "firebase/storage";
+import { app } from "@/lib/firebase";
+import { Loader2, Camera } from "lucide-react";
 import { toast } from "sonner";
+import Image from "next/image";
+
+const storage = getStorage(app);
 
 const TIMEZONES = [
   "America/Toronto",
@@ -31,10 +41,49 @@ const TIMEZONES = [
 
 export default function SettingsPage() {
   const { profile, refreshProfile } = useAuth();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [displayName, setDisplayName] = useState(profile?.displayName || "");
+  const [bio, setBio] = useState(profile?.bio || "");
   const [timezone, setTimezone] = useState(profile?.timezone || "");
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !profile) return;
+
+    // Validate file
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please select an image file");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Image must be under 5MB");
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      const ext = file.name.split(".").pop() || "jpg";
+      const storageRef = ref(storage, `avatars/${profile.uid}.${ext}`);
+      await uploadBytes(storageRef, file);
+      const downloadURL = await getDownloadURL(storageRef);
+
+      await updateDoc(doc(db, "users", profile.uid), {
+        avatarUrl: downloadURL,
+        updatedAt: Timestamp.now(),
+      });
+      await refreshProfile();
+      toast.success("Avatar updated");
+    } catch {
+      toast.error("Failed to upload avatar");
+    } finally {
+      setUploadingAvatar(false);
+      // Reset input so the same file can be re-selected
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
 
   async function handleSave() {
     if (!profile) return;
@@ -42,6 +91,7 @@ export default function SettingsPage() {
     try {
       await updateDoc(doc(db, "users", profile.uid), {
         displayName,
+        bio: bio.trim() || null,
         timezone,
         updatedAt: Timestamp.now(),
       });
@@ -64,6 +114,61 @@ export default function SettingsPage() {
       </div>
 
       <div className="bg-card border border-border rounded-xl p-6 max-w-2xl space-y-5">
+        {/* Avatar */}
+        <div>
+          <label className="block text-sm font-medium mb-3">
+            Profile Photo
+          </label>
+          <div className="flex items-center gap-4">
+            <div className="relative group">
+              {profile?.avatarUrl ? (
+                <Image
+                  src={profile.avatarUrl}
+                  alt={profile.displayName || "Avatar"}
+                  width={72}
+                  height={72}
+                  className="w-18 h-18 rounded-full object-cover border-2 border-border"
+                />
+              ) : (
+                <div className="w-18 h-18 rounded-full bg-primary/20 flex items-center justify-center text-primary text-2xl font-bold border-2 border-border">
+                  {profile?.displayName?.[0]?.toUpperCase() || "?"}
+                </div>
+              )}
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center"
+              >
+                {uploadingAvatar ? (
+                  <Loader2 className="w-5 h-5 animate-spin text-white" />
+                ) : (
+                  <Camera className="w-5 h-5 text-white" />
+                )}
+              </button>
+            </div>
+            <div>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                className="text-sm text-primary hover:underline disabled:opacity-50"
+              >
+                {uploadingAvatar ? "Uploading…" : "Upload photo"}
+              </button>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                JPG, PNG, or GIF. Max 5MB.
+              </p>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleAvatarUpload}
+              className="hidden"
+            />
+          </div>
+        </div>
+
+        {/* Display Name */}
         <div>
           <label className="block text-sm font-medium mb-1.5">
             Display Name
@@ -76,6 +181,25 @@ export default function SettingsPage() {
           />
         </div>
 
+        {/* Bio */}
+        <div>
+          <label className="block text-sm font-medium mb-1.5">
+            Bio / Intro
+          </label>
+          <textarea
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            placeholder="A short intro that appears on your public booking page"
+            rows={3}
+            maxLength={500}
+            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
+          />
+          <p className="text-xs text-muted-foreground mt-1">
+            {bio.length}/500 — shown on your public booking page
+          </p>
+        </div>
+
+        {/* Email */}
         <div>
           <label className="block text-sm font-medium mb-1.5">Email</label>
           <input
@@ -86,6 +210,7 @@ export default function SettingsPage() {
           />
         </div>
 
+        {/* Username */}
         <div>
           <label className="block text-sm font-medium mb-1.5">Username</label>
           <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
@@ -104,6 +229,7 @@ export default function SettingsPage() {
           </p>
         </div>
 
+        {/* Timezone */}
         <div>
           <label className="block text-sm font-medium mb-1.5">Timezone</label>
           <select

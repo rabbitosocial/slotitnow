@@ -1,13 +1,16 @@
 import { initializeApp, getApps } from "firebase/app";
 import { getAuth } from "firebase/auth";
 
+// Single Firebase project: rabbito-dev handles both Auth and Firestore.
+// SlotIt data lives in rabbito-dev Firestore (collections won't conflict
+// with CRM since they use different collection names).
 const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyCpe7CQr9pinlaI5dA2_Z_c6ZKUXdkT0Ms",
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || "slotitnow.firebaseapp.com",
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "slotitnow",
-  storageBucket: "slotitnow.firebasestorage.app",
-  messagingSenderId: "246357088429",
-  appId: "1:246357088429:web:3eecf446e0e9cce3e10e24",
+  apiKey: "AIzaSyCwe24PQVgaUcCWeBubqCwE1Q7-_ZYzO5g",
+  authDomain: "rabbito-dev.firebaseapp.com",
+  projectId: "rabbito-dev",
+  storageBucket: "rabbito-dev.appspot.com",
+  messagingSenderId: "861531944740",
+  appId: "1:861531944740:web:467d8efbff67f51ecba5b1",
 };
 
 // Initialize Firebase

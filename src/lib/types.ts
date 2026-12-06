@@ -6,10 +6,14 @@ export interface UserProfile {
   displayName: string;
   username: string;
   avatarUrl?: string;
+  /** Bio/intro text shown on the public booking page */
+  bio?: string;
   timezone: string;
   plan: "free" | "pro" | "team";
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
+  /** Rabbito brand ID — links this user to the Rabbito CRM API */
+  brandId?: string;
   onboardingComplete: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;
