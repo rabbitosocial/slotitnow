@@ -20,6 +20,16 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Image from "next/image";
+import {
+  collection,
+  getDocs,
+  query,
+  where,
+  orderBy,
+  Timestamp,
+} from "firebase/firestore";
+import { db } from "@/lib/firestore";
+import type { Booking } from "@/lib/types";
 import { getGoogleCalendarAuthUrl, syncGoogleCalendar } from "@/lib/api/google-calendar";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
 import { EventEditorModal } from "@/components/meetings/EventEditorModal";
@@ -50,6 +60,7 @@ interface CalendarEvent {
   status: string;
   guestEmail: string;
   calendarColor?: string;
+  source: "slotit" | "crm";
 }
 
 export default function CalendarPage() {
@@ -72,8 +83,27 @@ export default function CalendarPage() {
       ? [profile.brandId]
       : [];
 
-  // Fetch meetings from Rabbito CRM API across all brands
-  const { data: meetings = [], isLoading } = useQuery({
+  // 1) Fetch SlotIt bookings from Firestore
+  const { data: firestoreBookings = [], isLoading: loadingBookings } = useQuery({
+    queryKey: ["bookings", "calendar", profile?.uid, date.getFullYear(), date.getMonth()],
+    enabled: !!profile?.uid,
+    queryFn: async () => {
+      const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
+      const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
+      const q = query(
+        collection(db, "bookings"),
+        where("hostUid", "==", profile!.uid),
+        where("startTime", ">=", Timestamp.fromDate(from)),
+        where("startTime", "<=", Timestamp.fromDate(to)),
+        orderBy("startTime", "asc")
+      );
+      const snap = await getDocs(q);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
+    },
+  });
+
+  // 2) Fetch CRM meetings (Google Calendar synced) across all brands
+  const { data: crmMeetings = [], isLoading: loadingMeetings } = useQuery({
     queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
     enabled: brandIds.length > 0,
     queryFn: async () => {
@@ -93,19 +123,47 @@ export default function CalendarPage() {
     },
   });
 
-  const events: CalendarEvent[] = useMemo(
-    () =>
-      meetings.map((m: Meeting) => ({
-        id: m.meetingId,
-        title: m.title || m.guestName || "Meeting",
-        start: new Date(m.startTime),
-        end: m.endTime ? new Date(m.endTime) : new Date(new Date(m.startTime).getTime() + 30 * 60000),
-        status: m.status === "canceled" ? "cancelled" : "confirmed",
-        guestEmail: m.guestEmail || "",
-        calendarColor: m.calendarColor,
-      })),
-    [meetings]
-  );
+  const isLoading = loadingBookings || loadingMeetings;
+
+  // Merge both sources into calendar events
+  const events: CalendarEvent[] = useMemo(() => {
+    // SlotIt bookings from Firestore
+    const slotitEvents: CalendarEvent[] = firestoreBookings.map((b) => ({
+      id: b.id,
+      title: b.guestName || b.guestEmail || "Booking",
+      start: b.startTime.toDate(),
+      end: b.endTime.toDate(),
+      status: b.status,
+      guestEmail: b.guestEmail || "",
+      source: "slotit" as const,
+    }));
+
+    // CRM meetings (Google Calendar etc.)
+    const crmEvents: CalendarEvent[] = crmMeetings.map((m: Meeting) => ({
+      id: m.meetingId,
+      title: m.title || m.guestName || "Meeting",
+      start: new Date(m.startTime),
+      end: m.endTime
+        ? new Date(m.endTime)
+        : new Date(new Date(m.startTime).getTime() + 30 * 60000),
+      status: m.status === "canceled" ? "cancelled" : "confirmed",
+      guestEmail: m.guestEmail || "",
+      calendarColor: m.calendarColor,
+      source: "crm" as const,
+    }));
+
+    // Deduplicate: if a CRM meeting has a matching googleEventId in a booking, prefer CRM
+    const googleEventIds = new Set(
+      firestoreBookings
+        .filter((b) => b.googleEventId)
+        .map((b) => b.googleEventId)
+    );
+    const dedupedCrm = crmEvents.filter(
+      (e) => !googleEventIds.has(e.id)
+    );
+
+    return [...slotitEvents, ...dedupedCrm];
+  }, [firestoreBookings, crmMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
@@ -113,10 +171,12 @@ export default function CalendarPage() {
         backgroundColor:
           event.status === "cancelled"
             ? EVENT_COLORS.cancelled
-            : event.calendarColor || EVENT_COLORS[event.status] || "#E39C43",
+            : event.status === "rescheduled"
+              ? EVENT_COLORS.rescheduled
+              : event.calendarColor || EVENT_COLORS.confirmed || "#E39C43",
         color: "#fff",
         borderRadius: "4px",
-        border: "none",
+        border: event.source === "slotit" ? "2px solid #E39C43" : "none",
         fontSize: "0.8rem",
       },
     }),
@@ -323,6 +383,9 @@ export default function CalendarPage() {
           onSaved={() => {
             void queryClient.invalidateQueries({
               queryKey: ["bookings", "calendar"],
+            });
+            void queryClient.invalidateQueries({
+              queryKey: ["meetings", "calendar"],
             });
           }}
         />
