@@ -179,7 +179,7 @@ export default function AvailabilityPage() {
           </p>
           <p className="text-xs text-muted-foreground mt-1">
             Change your timezone in{" "}
-            <a href="/dashboard/settings" className="text-accent hover:underline">
+            <a href="/settings" className="text-accent hover:underline">
               Settings
             </a>
           </p>

@@ -19,7 +19,7 @@ export default function LoginPage() {
 
   // Redirect if already logged in
   useEffect(() => {
-    if (user) router.push("/dashboard");
+    if (user) router.push("/overview");
   }, [user, router]);
 
   // Load reCAPTCHA on mount
@@ -42,7 +42,7 @@ export default function LoginPage() {
       }
 
       await signIn(email, password);
-      router.push("/dashboard");
+      router.push("/overview");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Something went wrong";
       if (msg.includes("user-not-found") || msg.includes("wrong-password") || msg.includes("invalid-credential")) {

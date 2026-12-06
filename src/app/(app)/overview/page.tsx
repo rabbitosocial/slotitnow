@@ -131,7 +131,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold">Upcoming Bookings</h3>
             <Link
-              href="/dashboard/calendar"
+              href="/calendar"
               className="text-sm text-accent hover:underline flex items-center gap-1"
             >
               View calendar <ArrowRight className="w-3 h-3" />
@@ -178,7 +178,7 @@ export default function DashboardPage() {
           <h3 className="text-lg font-semibold mb-4">Quick Actions</h3>
           <div className="space-y-3">
             <Link
-              href="/dashboard/events"
+              href="/events"
               className="flex items-center gap-3 p-3 rounded-lg bg-background border border-border hover:border-accent transition"
             >
               <Sparkles className="w-5 h-5 text-primary" />
@@ -190,7 +190,7 @@ export default function DashboardPage() {
               </div>
             </Link>
             <Link
-              href="/dashboard/availability"
+              href="/availability"
               className="flex items-center gap-3 p-3 rounded-lg bg-background border border-border hover:border-accent transition"
             >
               <Clock className="w-5 h-5 text-accent" />
@@ -202,7 +202,7 @@ export default function DashboardPage() {
               </div>
             </Link>
             <Link
-              href="/dashboard/settings"
+              href="/settings"
               className="flex items-center gap-3 p-3 rounded-lg bg-background border border-border hover:border-accent transition"
             >
               <Users className="w-5 h-5 text-green-500" />

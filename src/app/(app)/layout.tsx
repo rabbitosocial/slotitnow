@@ -22,12 +22,12 @@ import {
 import { toast } from "sonner";
 
 const sidebarItems = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/dashboard/events", label: "Event Types", icon: Sparkles },
-  { href: "/dashboard/calendar", label: "Calendar", icon: Calendar },
-  { href: "/dashboard/availability", label: "Availability", icon: Clock },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
-  { href: "/dashboard/billing", label: "Billing", icon: CreditCard },
+  { href: "/overview", label: "Overview", icon: LayoutDashboard },
+  { href: "/events", label: "Event Types", icon: Sparkles },
+  { href: "/calendar", label: "Calendar", icon: Calendar },
+  { href: "/availability", label: "Availability", icon: Clock },
+  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/billing", label: "Billing", icon: CreditCard },
 ];
 
 export default function DashboardLayout({
@@ -82,7 +82,7 @@ export default function DashboardLayout({
     <>
       {/* Logo */}
       <div className="p-5 sm:p-6 border-b border-border flex items-center justify-between">
-        <Link href="/dashboard" className="flex items-center gap-2">
+        <Link href="/overview" className="flex items-center gap-2">
           <Image
             src="/mark-dark.svg"
             alt="SlotIt"
@@ -137,7 +137,7 @@ export default function DashboardLayout({
         {sidebarItems.map((item) => {
           const isActive =
             pathname === item.href ||
-            (item.href !== "/dashboard" && pathname.startsWith(item.href));
+            (item.href !== "/overview" && pathname.startsWith(item.href));
           return (
             <Link
               key={item.href}
@@ -235,8 +235,8 @@ export default function DashboardLayout({
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-auto pt-14 lg:pt-0 flex flex-col">
-        <div className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8">{children}</div>
+      <main className="flex-1 overflow-auto pt-14 lg:pt-0 flex flex-col min-h-0">
+        <div className="flex-1 flex flex-col p-4 sm:p-6 lg:p-8 min-h-0">{children}</div>
       </main>
     </div>
   );
