@@ -85,7 +85,14 @@
 
 .rbc-month-view .rbc-month-row {
   flex: 1 0 0;
-  overflow: hidden;
+  overflow: visible;
+  min-height: 6rem;
+}
+
+/* Ensure the scroll container inside each month row handles overflow */
+.rbc-row-content-scrollable .rbc-row-content-scroll-container {
+  max-height: 100%;
+  overflow-y: auto;
 }
 .rbc-button-link {
   color: hsl(var(--foreground));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -379,6 +379,45 @@ export default function CalendarPage() {
 
   // Render-time debug — fires every time the component renders
   console.log(`[Calendar] RENDER: isLoading=${isLoading} events=${events.length} crmRaw=${crmMeetings.length} brands=${brandIds.length} view=${view}`);
+
+  // DOM-level diagnostic: check if events are in the DOM after render
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (events.length === 0) return;
+    // Wait for react-big-calendar's 2-pass measurement cycle
+    const timer = setTimeout(() => {
+      const rbcEvents = document.querySelectorAll('.rbc-event');
+      const monthRows = document.querySelectorAll('.rbc-month-row');
+      const rowContent = document.querySelectorAll('.rbc-row-content');
+      const scrollContainers = document.querySelectorAll('.rbc-row-content-scroll-container');
+      console.log(`[Calendar] DOM CHECK: .rbc-event=${rbcEvents.length} .rbc-month-row=${monthRows.length} .rbc-row-content=${rowContent.length} .rbc-row-content-scroll-container=${scrollContainers.length}`);
+      if (rbcEvents.length > 0) {
+        const first = rbcEvents[0] as HTMLElement;
+        const rect = first.getBoundingClientRect();
+        const styles = window.getComputedStyle(first);
+        console.log(`[Calendar] FIRST EVENT DOM: rect=${JSON.stringify({top:rect.top,left:rect.left,width:rect.width,height:rect.height})} display=${styles.display} visibility=${styles.visibility} opacity=${styles.opacity}`);
+        // Check parent chain for overflow clipping
+        let el: HTMLElement | null = first.parentElement;
+        let depth = 0;
+        while (el && depth < 8) {
+          const s = window.getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          if (s.overflow === 'hidden' || s.overflowY === 'hidden') {
+            console.log(`[Calendar] CLIP PARENT (depth=${depth}): class=${el.className.substring(0,60)} overflow=${s.overflow} rect=h${r.height.toFixed(0)} scrollH=${el.scrollHeight}`);
+          }
+          el = el.parentElement;
+          depth++;
+        }
+      } else {
+        console.log('[Calendar] NO .rbc-event elements found in DOM despite events.length=' + events.length);
+        // Check if renderForMeasure dummy is still showing
+        const dummyEvents = document.querySelectorAll('.rbc-row-content .rbc-event');
+        const eventRows = document.querySelectorAll('.rbc-row-content .rbc-row');
+        console.log(`[Calendar] DUMMY CHECK: .rbc-event in content=${dummyEvents.length} .rbc-row in content=${eventRows.length}`);
+      }
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [events.length]);
 
   if (isLoading) {
     console.log('[Calendar] showing loading spinner');
