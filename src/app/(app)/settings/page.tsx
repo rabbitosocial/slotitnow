@@ -175,58 +175,42 @@ export default function SettingsPage() {
 
   return (
     <div>
-      <div className="mb-8">
+      <div className="mb-6">
         <h2 className="text-3xl font-bold">Settings</h2>
         <p className="text-muted-foreground mt-1">
           Manage your profile and preferences
         </p>
       </div>
 
-      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-        {/* Avatar */}
-        <div>
-          <label className="block text-sm font-medium mb-3">
-            Profile Photo
-          </label>
-          <div className="flex items-center gap-4">
-            <div className="relative group">
-              {profile?.avatarUrl ? (
-                <Image
-                  src={profile.avatarUrl}
-                  alt={profile.displayName || "Avatar"}
-                  width={72}
-                  height={72}
-                  className="w-18 h-18 rounded-full object-cover border-2 border-border"
-                />
+      {/* Profile Card */}
+      <div className="bg-card border border-border rounded-xl p-5 space-y-4">
+        {/* Avatar + Name row */}
+        <div className="flex items-start gap-4">
+          <div className="relative group shrink-0">
+            {profile?.avatarUrl ? (
+              <Image
+                src={profile.avatarUrl}
+                alt={profile.displayName || "Avatar"}
+                width={56}
+                height={56}
+                className="w-14 h-14 rounded-full object-cover border-2 border-border"
+              />
+            ) : (
+              <div className="w-14 h-14 rounded-full bg-primary/20 flex items-center justify-center text-primary text-xl font-bold border-2 border-border">
+                {profile?.displayName?.[0]?.toUpperCase() || "?"}
+              </div>
+            )}
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingAvatar}
+              className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center"
+            >
+              {uploadingAvatar ? (
+                <Loader2 className="w-4 h-4 animate-spin text-white" />
               ) : (
-                <div className="w-18 h-18 rounded-full bg-primary/20 flex items-center justify-center text-primary text-2xl font-bold border-2 border-border">
-                  {profile?.displayName?.[0]?.toUpperCase() || "?"}
-                </div>
+                <Camera className="w-4 h-4 text-white" />
               )}
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingAvatar}
-                className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center"
-              >
-                {uploadingAvatar ? (
-                  <Loader2 className="w-5 h-5 animate-spin text-white" />
-                ) : (
-                  <Camera className="w-5 h-5 text-white" />
-                )}
-              </button>
-            </div>
-            <div>
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={uploadingAvatar}
-                className="text-sm text-primary hover:underline disabled:opacity-50"
-              >
-                {uploadingAvatar ? "Uploading…" : "Upload photo"}
-              </button>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                JPG, PNG, or GIF. Max 5MB.
-              </p>
-            </div>
+            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -235,76 +219,77 @@ export default function SettingsPage() {
               className="hidden"
             />
           </div>
-        </div>
-
-        {/* Display Name */}
-        <div>
-          <label className="block text-sm font-medium mb-1.5">
-            Display Name
-          </label>
-          <input
-            type="text"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-          />
+          <div className="flex-1 min-w-0">
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
+              Name
+            </label>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+            />
+          </div>
         </div>
 
         {/* Bio */}
         <div>
-          <label className="block text-sm font-medium mb-1.5">
-            Bio / Intro
+          <label className="block text-xs font-medium text-muted-foreground mb-1">
+            Bio
           </label>
           <textarea
             value={bio}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="A short intro that appears on your public booking page"
-            rows={3}
+            placeholder="Short intro for your booking page"
+            rows={2}
             maxLength={500}
-            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
+            className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
           />
-          <p className="text-xs text-muted-foreground mt-1">
-            {bio.length}/500 — shown on your public booking page
+          <p className="text-xs text-muted-foreground">
+            {bio.length}/500
           </p>
         </div>
 
-        {/* Email */}
-        <div>
-          <label className="block text-sm font-medium mb-1.5">Email</label>
-          <input
-            type="email"
-            value={profile?.email || ""}
-            disabled
-            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-muted-foreground cursor-not-allowed"
-          />
-        </div>
-
-        {/* Username */}
-        <div>
-          <label className="block text-sm font-medium mb-1.5">Username</label>
-          <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
-            <span className="text-muted-foreground text-sm pl-4 select-none">
-              slotitnow.com/
-            </span>
+        {/* 2-col grid: Email + Username */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
+              Email
+            </label>
             <input
-              type="text"
-              value={profile?.username || ""}
+              type="email"
+              value={profile?.email || ""}
               disabled
-              className="flex-1 bg-transparent py-2.5 pr-4 text-muted-foreground cursor-not-allowed"
+              className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-muted-foreground cursor-not-allowed"
             />
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Username cannot be changed after signup
-          </p>
+          <div>
+            <label className="block text-xs font-medium text-muted-foreground mb-1">
+              Username
+            </label>
+            <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
+              <span className="text-muted-foreground text-xs pl-3 select-none whitespace-nowrap">
+                slotitnow.com/
+              </span>
+              <input
+                type="text"
+                value={profile?.username || ""}
+                disabled
+                className="flex-1 bg-transparent py-2 pr-3 text-sm text-muted-foreground cursor-not-allowed min-w-0"
+              />
+            </div>
+          </div>
         </div>
 
         {/* Timezone */}
         <div>
-          <label className="block text-sm font-medium mb-1.5">Timezone</label>
+          <label className="block text-xs font-medium text-muted-foreground mb-1">
+            Timezone
+          </label>
           <select
             value={timezone}
             onChange={(e) => setTimezone(e.target.value)}
-            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+            className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
           >
             {TIMEZONES.map((tz) => (
               <option key={tz} value={tz}>
@@ -314,27 +299,25 @@ export default function SettingsPage() {
           </select>
         </div>
 
-        <div className="pt-2">
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 px-5 py-2.5 rounded-lg font-medium transition flex items-center gap-2"
-          >
-            {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-            Save Changes
-          </button>
-        </div>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
+        >
+          {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+          Save
+        </button>
       </div>
 
       {/* Availability Hours */}
-      <div className="bg-card border border-border rounded-xl p-6 mt-6">
-        <h3 className="text-lg font-semibold mb-1">Availability</h3>
-        <p className="text-sm text-muted-foreground mb-4">
-          Set the hours you&apos;re available for bookings
+      <div className="bg-card border border-border rounded-xl p-5 mt-5">
+        <h3 className="text-base font-semibold mb-0.5">Availability</h3>
+        <p className="text-xs text-muted-foreground mb-3">
+          Hours you&apos;re available for bookings
         </p>
 
         {loadingAvailability ? (
-          <div className="flex justify-center py-8">
+          <div className="flex justify-center py-6">
             <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
@@ -342,9 +325,8 @@ export default function SettingsPage() {
             {rules.map((rule) => (
               <div
                 key={rule.id}
-                className="flex items-center gap-4 px-4 sm:px-6 py-4"
+                className="flex items-center gap-3 px-3 sm:px-4 py-2.5"
               >
-                {/* Toggle */}
                 <button
                   onClick={() =>
                     updateAvailability.mutate({
@@ -353,28 +335,29 @@ export default function SettingsPage() {
                       value: !rule.enabled,
                     })
                   }
-                  className={`w-10 h-6 rounded-full relative transition shrink-0 ${
+                  className={`w-9 h-5 rounded-full relative transition shrink-0 ${
                     rule.enabled ? "bg-primary" : "bg-muted"
                   }`}
                 >
                   <span
-                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${
-                      rule.enabled ? "translate-x-4.5" : "translate-x-0.5"
+                    className={`absolute top-0.5 w-4 h-4 bg-white rounded-full transition-transform ${
+                      rule.enabled ? "translate-x-4" : "translate-x-0.5"
                     }`}
                   />
                 </button>
 
-                {/* Day Name */}
                 <span
-                  className={`w-28 font-medium text-sm shrink-0 ${
-                    rule.enabled ? "text-foreground" : "text-muted-foreground"
+                  className={`w-20 text-sm shrink-0 ${
+                    rule.enabled
+                      ? "text-foreground font-medium"
+                      : "text-muted-foreground"
                   }`}
                 >
-                  {DAY_NAMES[rule.dayOfWeek]}
+                  {DAY_NAMES[rule.dayOfWeek].slice(0, 3)}
                 </span>
 
                 {rule.enabled ? (
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <select
                       value={rule.startTime}
                       onChange={(e) =>
@@ -384,7 +367,7 @@ export default function SettingsPage() {
                           value: e.target.value,
                         })
                       }
-                      className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                      className="bg-background border border-border rounded px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
                     >
                       {TIME_OPTIONS.map((t) => (
                         <option key={t} value={t}>
@@ -392,7 +375,7 @@ export default function SettingsPage() {
                         </option>
                       ))}
                     </select>
-                    <span className="text-muted-foreground text-sm">to</span>
+                    <span className="text-muted-foreground text-xs">–</span>
                     <select
                       value={rule.endTime}
                       onChange={(e) =>
@@ -402,7 +385,7 @@ export default function SettingsPage() {
                           value: e.target.value,
                         })
                       }
-                      className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                      className="bg-background border border-border rounded px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
                     >
                       {TIME_OPTIONS.map((t) => (
                         <option key={t} value={t}>
@@ -412,9 +395,7 @@ export default function SettingsPage() {
                     </select>
                   </div>
                 ) : (
-                  <span className="text-sm text-muted-foreground">
-                    Unavailable
-                  </span>
+                  <span className="text-xs text-muted-foreground">Off</span>
                 )}
               </div>
             ))}
@@ -424,53 +405,43 @@ export default function SettingsPage() {
 
       {/* Connected Accounts */}
       {profile?.brands && profile.brands.length > 0 && (
-        <div className="bg-card border border-border rounded-xl p-6 mt-6">
-          <h3 className="text-lg font-semibold mb-1">Connected Accounts</h3>
-          <p className="text-sm text-muted-foreground mb-4">
-            Each account has its own booking page. Bookings go to that account&apos;s calendar.
+        <div className="bg-card border border-border rounded-xl p-5 mt-5">
+          <h3 className="text-base font-semibold mb-0.5">Connected Accounts</h3>
+          <p className="text-xs text-muted-foreground mb-3">
+            Each account has its own booking page
           </p>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {profile.brands.map((brandId) => {
               const bookingUrl = `slotitnow.com/${brandId}`;
               return (
                 <div
                   key={brandId}
-                  className="bg-background border border-border rounded-lg px-4 py-3"
+                  className="bg-background border border-border rounded-lg px-3 py-2.5 flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center text-primary text-sm font-bold">
-                        {brandId[0].toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium">{brandId}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {brandId === profile.brandId
-                            ? "Primary"
-                            : "Connected"}
-                        </p>
-                      </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center text-primary text-xs font-bold shrink-0">
+                      {brandId[0].toUpperCase()}
                     </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium leading-tight">{brandId}</p>
+                      <code className="text-[11px] text-accent truncate block">
+                        {bookingUrl}
+                      </code>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
                     {brandId === profile.brandId && (
-                      <span className="text-xs bg-primary/10 text-primary px-2 py-0.5 rounded-full">
-                        Active
+                      <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.5 rounded-full mr-1">
+                        Primary
                       </span>
                     )}
-                  </div>
-                  {/* Booking URL */}
-                  <div className="flex items-center gap-2 mt-2 ml-11">
-                    <code className="text-xs text-accent truncate flex-1">
-                      {bookingUrl}
-                    </code>
                     <button
                       onClick={() => {
-                        navigator.clipboard.writeText(
-                          `https://${bookingUrl}`
-                        );
-                        toast.success(`Copied ${brandId} booking link`);
+                        navigator.clipboard.writeText(`https://${bookingUrl}`);
+                        toast.success(`Copied ${brandId} link`);
                       }}
                       className="p-1 hover:bg-accent/20 rounded transition"
-                      title="Copy booking link"
+                      title="Copy link"
                     >
                       <Copy className="w-3.5 h-3.5 text-muted-foreground" />
                     </button>
@@ -479,7 +450,7 @@ export default function SettingsPage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="p-1 hover:bg-accent/20 rounded transition"
-                      title="Open booking page"
+                      title="Open"
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-muted-foreground" />
                     </a>
