@@ -29,9 +29,10 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firestore";
+import { auth } from "@/lib/firebase";
 import type { Booking } from "@/lib/types";
 import { getGoogleCalendarAuthUrl, syncGoogleCalendar } from "@/lib/api/google-calendar";
-import { listMeetings, type Meeting } from "@/lib/api/meetings";
+import type { Meeting } from "@/lib/api/meetings";
 import { EventEditorModal } from "@/components/meetings/EventEditorModal";
 import { toast } from "sonner";
 import "react-big-calendar/lib/css/react-big-calendar.css";
@@ -63,6 +64,33 @@ interface CalendarEvent {
   source: "slotit" | "crm";
 }
 
+/**
+ * Fetch meetings from the server-side API route which queries Firestore
+ * directly. This bypasses the CRM REST API and its per-brand auth layer.
+ */
+async function fetchCalendarMeetings(from: Date, to: Date): Promise<{ data: Meeting[]; brands: string[] }> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) return { data: [], brands: [] };
+
+  const params = new URLSearchParams({
+    from: from.toISOString(),
+    to: to.toISOString(),
+    limit: "300",
+  });
+
+  const res = await fetch(`/api/calendar/meetings?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    console.error("[Calendar] Server meetings error:", res.status, err);
+    return { data: [], brands: [] };
+  }
+
+  return res.json();
+}
+
 export default function CalendarPage() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -76,7 +104,7 @@ export default function CalendarPage() {
   const [connectingCalendar, setConnectingCalendar] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
-  // All brand IDs the user has access to
+  // Brand IDs from profile (used for sync/connect actions)
   const brandIds = profile?.brands?.length
     ? profile.brands
     : profile?.brandId
@@ -102,30 +130,19 @@ export default function CalendarPage() {
     },
   });
 
-  // 2) Fetch CRM meetings (Google Calendar synced) across all brands
-  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError } = useQuery({
-    queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
-    enabled: brandIds.length > 0,
+  // 2) Fetch CRM meetings via server-side API (queries Firestore directly)
+  const { data: meetingsResult, isLoading: loadingMeetings, error: crmError } = useQuery({
+    queryKey: ["meetings", "calendar", date.getFullYear(), date.getMonth()],
+    enabled: !!auth.currentUser,
     queryFn: async () => {
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
-      const results = await Promise.all(
-        brandIds.map((brandId) =>
-          listMeetings({
-            brandId,
-            from: from.toISOString(),
-            to: to.toISOString(),
-            limit: 200,
-          }).catch((err) => {
-            console.error(`[Calendar] CRM meetings error for brand ${brandId}:`, err);
-            return { data: [] as Meeting[] };
-          })
-        )
-      );
-      return results.flatMap((r) => r.data);
+      return fetchCalendarMeetings(from, to);
     },
   });
 
+  const crmMeetings = meetingsResult?.data ?? [];
+  const serverBrands = meetingsResult?.brands ?? [];
   const isLoading = loadingBookings || loadingMeetings;
 
   // Merge both sources into calendar events
@@ -250,7 +267,7 @@ export default function CalendarPage() {
   }
 
   // Debug banner — remove once calendar is confirmed working
-  const debugInfo = `brands: [${brandIds.join(", ")}] | uid: ${profile?.uid ? "✓" : "✗"} | CRM meetings: ${crmMeetings.length} | bookings: ${firestoreBookings.length}${crmError ? ` | ERROR: ${crmError}` : ""}`;
+  const debugInfo = `brands: [${serverBrands.join(", ")}] | uid: ${profile?.uid ? "✓" : "✗"} | CRM meetings: ${crmMeetings.length} | bookings: ${firestoreBookings.length}${crmError ? ` | ERROR: ${crmError}` : ""}`;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
