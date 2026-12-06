@@ -29,10 +29,9 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firestore";
-import { auth } from "@/lib/firebase";
 import type { Booking } from "@/lib/types";
 import { getGoogleCalendarAuthUrl, syncGoogleCalendar } from "@/lib/api/google-calendar";
-import type { Meeting } from "@/lib/api/meetings";
+import { listMeetings, type Meeting } from "@/lib/api/meetings";
 import { EventEditorModal } from "@/components/meetings/EventEditorModal";
 import { toast } from "sonner";
 import "react-big-calendar/lib/css/react-big-calendar.css";
@@ -64,39 +63,6 @@ interface CalendarEvent {
   source: "slotit" | "crm";
 }
 
-/**
- * Fetch meetings from the server-side API route which queries Firestore
- * directly. This bypasses the CRM REST API and its per-brand auth layer.
- */
-interface CalendarMeetingsResult {
-  data: Meeting[];
-  brands: string[];
-  debug?: Record<string, unknown>;
-}
-
-async function fetchCalendarMeetings(from: Date, to: Date): Promise<CalendarMeetingsResult> {
-  const token = await auth.currentUser?.getIdToken();
-  if (!token) return { data: [], brands: [], debug: { error: "no auth token" } };
-
-  const params = new URLSearchParams({
-    from: from.toISOString(),
-    to: to.toISOString(),
-    limit: "300",
-  });
-
-  const res = await fetch(`/api/calendar/meetings?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    console.error("[Calendar] Server meetings error:", res.status, err);
-    return { data: [], brands: [], debug: { error: `HTTP ${res.status}`, ...err } };
-  }
-
-  return res.json();
-}
-
 export default function CalendarPage() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -110,7 +76,10 @@ export default function CalendarPage() {
   const [connectingCalendar, setConnectingCalendar] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
-  // Brand IDs from profile (used for sync/connect actions)
+  // Debug state for tracking API issues
+  const [debugState, setDebugState] = useState<string>("init");
+
+  // All brand IDs the user has access to
   const brandIds = profile?.brands?.length
     ? profile.brands
     : profile?.brandId
@@ -136,20 +105,46 @@ export default function CalendarPage() {
     },
   });
 
-  // 2) Fetch CRM meetings via server-side API (queries Firestore directly)
-  const { data: meetingsResult, isLoading: loadingMeetings, error: crmError } = useQuery({
-    queryKey: ["meetings", "calendar", date.getFullYear(), date.getMonth()],
-    enabled: !!auth.currentUser,
+  // 2) Fetch CRM meetings (Google Calendar synced) across all brands via CRM API
+  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError } = useQuery({
+    queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
+    enabled: brandIds.length > 0,
     queryFn: async () => {
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
-      return fetchCalendarMeetings(from, to);
+
+      const brandResults: { brand: string; count: number; error?: string }[] = [];
+
+      const results = await Promise.all(
+        brandIds.map(async (brandId) => {
+          try {
+            const response = await listMeetings({
+              brandId,
+              from: from.toISOString(),
+              to: to.toISOString(),
+              limit: 200,
+            });
+            brandResults.push({ brand: brandId, count: response.data?.length ?? 0 });
+            return response;
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            console.error(`[Calendar] CRM meetings error for brand ${brandId}:`, err);
+            brandResults.push({ brand: brandId, count: 0, error: errMsg });
+            return { data: [] as Meeting[] };
+          }
+        })
+      );
+
+      const allMeetings = results.flatMap((r) => r.data ?? []);
+      // Update debug state
+      const debugParts = brandResults.map(
+        (b) => `${b.brand}:${b.count}${b.error ? `(ERR:${b.error.substring(0, 50)})` : ""}`
+      );
+      setDebugState(`brands=[${debugParts.join(", ")}] total=${allMeetings.length}`);
+      return allMeetings;
     },
   });
 
-  const crmMeetings = meetingsResult?.data ?? [];
-  const serverBrands = meetingsResult?.brands ?? [];
-  const serverDebug = meetingsResult?.debug;
   const isLoading = loadingBookings || loadingMeetings;
 
   // Merge both sources into calendar events
@@ -274,12 +269,12 @@ export default function CalendarPage() {
   }
 
   // Debug banner — remove once calendar is confirmed working
-  const debugInfo = `brands: [${serverBrands.join(", ")}] | uid: ${profile?.uid ? "✓" : "✗"} | meetings: ${crmMeetings.length} | bookings: ${firestoreBookings.length}${serverDebug?.method ? ` | method: ${serverDebug.method}` : ""}${serverDebug?.brandErrors ? ` | errors: ${JSON.stringify(serverDebug.brandErrors)}` : ""}${serverDebug?.error ? ` | ERROR: ${serverDebug.error}` : ""}${crmError ? ` | QUERY_ERR: ${crmError}` : ""}`;
+  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length} | uid=${profile?.uid ? "✓" : "✗"}${crmError ? ` | QUERY_ERR: ${crmError}` : ""}`;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
       {/* Debug banner — remove once calendar is confirmed working */}
-      <div className="mb-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/30 rounded text-xs font-mono text-yellow-200">
+      <div className="mb-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/30 rounded text-xs font-mono text-yellow-200 break-all">
         {debugInfo}
       </div>
 
