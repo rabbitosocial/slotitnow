@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
+import { sendPasswordResetEmail } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 import { getRecaptchaToken, loadRecaptcha } from "@/lib/recaptcha";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
@@ -17,6 +19,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   // Redirect if already logged in
   useEffect(() => {
@@ -118,6 +122,35 @@ export default function LoginPage() {
               </button>
             </div>
           </div>
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={resetting}
+              onClick={async () => {
+                if (!email) { setError("Enter your email to reset password."); return; }
+                setResetting(true);
+                try {
+                  await sendPasswordResetEmail(auth, email);
+                  setResetSent(true);
+                  setError("");
+                } catch {
+                  setError("Unable to send reset email. Please try again.");
+                } finally {
+                  setResetting(false);
+                }
+              }}
+              className="text-sm text-accent hover:underline"
+            >
+              {resetting ? "Sending…" : "Forgot password?"}
+            </button>
+          </div>
+
+          {resetSent && (
+            <div className="bg-green-500/10 border border-green-500/20 text-green-500 rounded-lg px-4 py-3 text-sm">
+              Password reset email sent. Check your inbox.
+            </div>
+          )}
 
           <button
             type="submit"
