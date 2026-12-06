@@ -103,7 +103,7 @@ export default function CalendarPage() {
   });
 
   // 2) Fetch CRM meetings (Google Calendar synced) across all brands
-  const { data: crmMeetings = [], isLoading: loadingMeetings } = useQuery({
+  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError } = useQuery({
     queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
     enabled: brandIds.length > 0,
     queryFn: async () => {
@@ -249,8 +249,16 @@ export default function CalendarPage() {
     );
   }
 
+  // Debug banner — remove once calendar is confirmed working
+  const debugInfo = `brands: [${brandIds.join(", ")}] | uid: ${profile?.uid ? "✓" : "✗"} | CRM meetings: ${crmMeetings.length} | bookings: ${firestoreBookings.length}${crmError ? ` | ERROR: ${crmError}` : ""}`;
+
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
+      {/* Debug banner — remove once calendar is confirmed working */}
+      <div className="mb-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/30 rounded text-xs font-mono text-yellow-200">
+        {debugInfo}
+      </div>
+
       <div className="flex items-center justify-between mb-3">
         <div>
           <h2 className="text-2xl font-bold">Calendar</h2>
