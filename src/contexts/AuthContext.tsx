@@ -47,7 +47,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Fetch user profile from Firestore
   async function fetchProfile(uid: string): Promise<UserProfile | null> {
     const snap = await getDoc(doc(db, "users", uid));
-    return snap.exists() ? (snap.data() as UserProfile) : null;
+    if (!snap.exists()) return null;
+    // Ensure uid is always set from the document ID
+    return { ...snap.data(), uid: snap.id } as UserProfile;
   }
 
   // Listen to auth state

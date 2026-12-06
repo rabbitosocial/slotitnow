@@ -116,7 +116,10 @@ export default function CalendarPage() {
             from: from.toISOString(),
             to: to.toISOString(),
             limit: 200,
-          }).catch(() => ({ data: [] as Meeting[] }))
+          }).catch((err) => {
+            console.error(`[Calendar] CRM meetings error for brand ${brandId}:`, err);
+            return { data: [] as Meeting[] };
+          })
         )
       );
       return results.flatMap((r) => r.data);
