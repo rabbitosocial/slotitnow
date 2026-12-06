@@ -2,7 +2,13 @@
 
 import { useState, useRef } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { doc, updateDoc, Timestamp } from "firebase/firestore";
+import {
+  doc,
+  updateDoc,
+  Timestamp,
+  collection,
+  getDocs,
+} from "firebase/firestore";
 import { db } from "@/lib/firestore";
 import {
   getStorage,
@@ -14,6 +20,8 @@ import { app } from "@/lib/firebase";
 import { Loader2, Camera, Copy, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { AvailabilityRule } from "@/lib/types";
 
 const storage = getStorage(app);
 
@@ -39,9 +47,36 @@ const TIMEZONES = [
   "Pacific/Auckland",
 ];
 
+const DAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+const TIME_OPTIONS: string[] = [];
+for (let h = 0; h < 24; h++) {
+  for (let m = 0; m < 60; m += 30) {
+    TIME_OPTIONS.push(
+      `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`
+    );
+  }
+}
+
+function formatTime12(t: string) {
+  const [h, m] = t.split(":").map(Number);
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
+  return `${h12}:${m.toString().padStart(2, "0")} ${ampm}`;
+}
+
 export default function SettingsPage() {
   const { profile, refreshProfile } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
 
   const [displayName, setDisplayName] = useState(profile?.displayName || "");
   const [bio, setBio] = useState(profile?.bio || "");
@@ -49,11 +84,46 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
+  // Availability data
+  const { data: rules = [], isLoading: loadingAvailability } = useQuery({
+    queryKey: ["availability", profile?.uid],
+    enabled: !!profile?.uid,
+    queryFn: async () => {
+      const snap = await getDocs(
+        collection(db, "users", profile!.uid, "availability")
+      );
+      const items = snap.docs.map((d) => d.data() as AvailabilityRule);
+      return items.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+    },
+  });
+
+  const updateAvailability = useMutation({
+    mutationFn: async ({
+      ruleId,
+      field,
+      value,
+    }: {
+      ruleId: string;
+      field: string;
+      value: string | boolean;
+    }) => {
+      if (!profile) return;
+      await updateDoc(
+        doc(db, "users", profile.uid, "availability", ruleId),
+        { [field]: value }
+      );
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["availability"] });
+      toast.success("Availability updated");
+    },
+    onError: () => toast.error("Failed to update availability"),
+  });
+
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file || !profile) return;
 
-    // Validate file
     if (!file.type.startsWith("image/")) {
       toast.error("Please select an image file");
       return;
@@ -80,7 +150,6 @@ export default function SettingsPage() {
       toast.error("Failed to upload avatar");
     } finally {
       setUploadingAvatar(false);
-      // Reset input so the same file can be re-selected
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
@@ -257,6 +326,102 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      {/* Availability Hours */}
+      <div className="bg-card border border-border rounded-xl p-6 mt-6">
+        <h3 className="text-lg font-semibold mb-1">Availability</h3>
+        <p className="text-sm text-muted-foreground mb-4">
+          Set the hours you&apos;re available for bookings
+        </p>
+
+        {loadingAvailability ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : (
+          <div className="border border-border rounded-lg divide-y divide-border">
+            {rules.map((rule) => (
+              <div
+                key={rule.id}
+                className="flex items-center gap-4 px-4 sm:px-6 py-4"
+              >
+                {/* Toggle */}
+                <button
+                  onClick={() =>
+                    updateAvailability.mutate({
+                      ruleId: rule.id,
+                      field: "enabled",
+                      value: !rule.enabled,
+                    })
+                  }
+                  className={`w-10 h-6 rounded-full relative transition shrink-0 ${
+                    rule.enabled ? "bg-primary" : "bg-muted"
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 w-5 h-5 bg-white rounded-full transition-transform ${
+                      rule.enabled ? "translate-x-4.5" : "translate-x-0.5"
+                    }`}
+                  />
+                </button>
+
+                {/* Day Name */}
+                <span
+                  className={`w-28 font-medium text-sm shrink-0 ${
+                    rule.enabled ? "text-foreground" : "text-muted-foreground"
+                  }`}
+                >
+                  {DAY_NAMES[rule.dayOfWeek]}
+                </span>
+
+                {rule.enabled ? (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <select
+                      value={rule.startTime}
+                      onChange={(e) =>
+                        updateAvailability.mutate({
+                          ruleId: rule.id,
+                          field: "startTime",
+                          value: e.target.value,
+                        })
+                      }
+                      className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                    >
+                      {TIME_OPTIONS.map((t) => (
+                        <option key={t} value={t}>
+                          {formatTime12(t)}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-muted-foreground text-sm">to</span>
+                    <select
+                      value={rule.endTime}
+                      onChange={(e) =>
+                        updateAvailability.mutate({
+                          ruleId: rule.id,
+                          field: "endTime",
+                          value: e.target.value,
+                        })
+                      }
+                      className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                    >
+                      {TIME_OPTIONS.map((t) => (
+                        <option key={t} value={t}>
+                          {formatTime12(t)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <span className="text-sm text-muted-foreground">
+                    Unavailable
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Connected Accounts */}
       {profile?.brands && profile.brands.length > 0 && (
         <div className="bg-card border border-border rounded-xl p-6 mt-6">
@@ -280,7 +445,9 @@ export default function SettingsPage() {
                       <div>
                         <p className="text-sm font-medium">{brandId}</p>
                         <p className="text-xs text-muted-foreground">
-                          {brandId === profile.brandId ? "Primary" : "Connected"}
+                          {brandId === profile.brandId
+                            ? "Primary"
+                            : "Connected"}
                         </p>
                       </div>
                     </div>
@@ -297,7 +464,9 @@ export default function SettingsPage() {
                     </code>
                     <button
                       onClick={() => {
-                        navigator.clipboard.writeText(`https://${bookingUrl}`);
+                        navigator.clipboard.writeText(
+                          `https://${bookingUrl}`
+                        );
                         toast.success(`Copied ${brandId} booking link`);
                       }}
                       className="p-1 hover:bg-accent/20 rounded transition"

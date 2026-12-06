@@ -8,7 +8,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   LayoutDashboard,
   Calendar,
-  Clock,
   Sparkles,
   Settings,
   CreditCard,
@@ -25,7 +24,6 @@ const sidebarItems = [
   { href: "/overview", label: "Overview", icon: LayoutDashboard },
   { href: "/events", label: "Meeting Types", icon: Sparkles },
   { href: "/calendar", label: "Calendar", icon: Calendar },
-  { href: "/availability", label: "Availability", icon: Clock },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/billing", label: "Billing", icon: CreditCard },
 ];
