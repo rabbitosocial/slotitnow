@@ -4,7 +4,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firestore";
-import { Loader2, Clock } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AvailabilityRule } from "@/lib/types";
 
@@ -170,21 +170,6 @@ export default function AvailabilityPage() {
         ))}
       </div>
 
-      <div className="mt-6 bg-card border border-border rounded-xl p-5 flex items-start gap-3">
-        <Clock className="w-5 h-5 text-accent mt-0.5" />
-        <div>
-          <p className="text-sm font-medium">Timezone</p>
-          <p className="text-sm text-muted-foreground">
-            {profile?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
-          </p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Change your timezone in{" "}
-            <a href="/settings" className="text-accent hover:underline">
-              Settings
-            </a>
-          </p>
-        </div>
-      </div>
     </div>
   );
 }
