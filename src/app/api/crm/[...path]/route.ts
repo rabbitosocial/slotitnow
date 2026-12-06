@@ -12,7 +12,9 @@ async function handler(
 ) {
   const { path } = await params;
   const crmPath = "/" + path.join("/");
-  const url = new URL(crmPath, CRM_BASE);
+  // CRM_BASE includes /crm-v2 path — append, don't use as base (new URL with
+  // an absolute path strips the base path segment).
+  const url = new URL(CRM_BASE + crmPath);
 
   // Forward query params
   req.nextUrl.searchParams.forEach((value, key) => {
