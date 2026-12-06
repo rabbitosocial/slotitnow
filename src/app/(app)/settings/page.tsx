@@ -26,11 +26,12 @@ import {
   MoreHorizontal,
   CheckCircle2,
   ExternalLink as PreviewIcon,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { AvailabilityRule } from "@/lib/types";
+import type { AvailabilityRule, EventType } from "@/lib/types";
 
 const storage = getStorage(app);
 
@@ -59,8 +60,14 @@ const TIMEZONES = [
 function tzLabel(tz: string) {
   try {
     const now = new Date();
-    const short = now.toLocaleString("en-US", { timeZone: tz, timeZoneName: "short" }).split(" ").pop() || "";
-    const offset = now.toLocaleString("en-US", { timeZone: tz, timeZoneName: "longOffset" }).split("GMT").pop() || "";
+    const short = now
+      .toLocaleString("en-US", { timeZone: tz, timeZoneName: "short" })
+      .split(" ")
+      .pop() || "";
+    const offset = now
+      .toLocaleString("en-US", { timeZone: tz, timeZoneName: "longOffset" })
+      .split("GMT")
+      .pop() || "";
     return `${tz.replace(/_/g, " ")} (${short}, UTC${offset})`;
   } catch {
     return tz.replace(/_/g, " ");
@@ -94,7 +101,39 @@ function formatTime12(t: string) {
 }
 
 function formatTime24(t: string) {
-  return t; // already in 24h
+  return t;
+}
+
+/* ─── Toggle switch component ─── */
+function Toggle({
+  on,
+  onChange,
+  color = "gold",
+}: {
+  on: boolean;
+  onChange: () => void;
+  color?: "gold" | "green";
+}) {
+  const bg = on
+    ? color === "green"
+      ? "bg-green-500"
+      : "bg-primary"
+    : "bg-muted";
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={onChange}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${bg}`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow transform transition-transform mt-1 ${
+          on ? "translate-x-6" : "translate-x-1"
+        }`}
+      />
+    </button>
+  );
 }
 
 export default function SettingsPage() {
@@ -106,6 +145,7 @@ export default function SettingsPage() {
   const [bio, setBio] = useState(profile?.bio || "");
   const [timezone, setTimezone] = useState(profile?.timezone || "");
   const [timeFormat, setTimeFormat] = useState<"12" | "24">("12");
+  const [nowMode, setNowMode] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
@@ -134,6 +174,18 @@ export default function SettingsPage() {
       );
       const items = snap.docs.map((d) => d.data() as AvailabilityRule);
       return items.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+    },
+  });
+
+  // Event types — used to show count per booking page (#9)
+  const { data: eventTypes = [] } = useQuery({
+    queryKey: ["eventTypes", profile?.uid],
+    enabled: !!profile?.uid,
+    queryFn: async () => {
+      const snap = await getDocs(
+        collection(db, "users", profile!.uid, "eventTypes")
+      );
+      return snap.docs.map((d) => d.data() as EventType);
     },
   });
 
@@ -197,11 +249,16 @@ export default function SettingsPage() {
   async function handleRemoveAvatar() {
     if (!profile?.avatarUrl) return;
     try {
-      // Try to delete from storage
       const url = new URL(profile.avatarUrl);
-      const path = decodeURIComponent(url.pathname.split("/o/")[1]?.split("?")[0] || "");
+      const path = decodeURIComponent(
+        url.pathname.split("/o/")[1]?.split("?")[0] || ""
+      );
       if (path) {
-        try { await deleteObject(ref(storage, path)); } catch { /* ignore */ }
+        try {
+          await deleteObject(ref(storage, path));
+        } catch {
+          /* ignore */
+        }
       }
       await updateDoc(doc(db, "users", profile.uid), {
         avatarUrl: null,
@@ -242,9 +299,10 @@ export default function SettingsPage() {
 
   const bookingSlug = profile?.brandId || profile?.username || "";
   const formatFn = timeFormat === "12" ? formatTime12 : formatTime24;
+  const activeEventCount = eventTypes.filter((et) => et.active).length;
 
   return (
-    <div className="pb-20">
+    <div className="max-w-4xl mx-auto pb-20">
       {/* Header */}
       <div className="flex items-start justify-between mb-6">
         <div>
@@ -265,195 +323,209 @@ export default function SettingsPage() {
       </div>
 
       {/* ── PROFILE ── */}
-      <div className="bg-card border border-border rounded-xl p-6 space-y-5">
-        <h3 className="text-lg font-semibold">Profile</h3>
-        <p className="text-xs text-muted-foreground -mt-4">
-          What guests see at the top of your booking page.
-        </p>
+      <div className="bg-card border border-border rounded-xl p-6">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
+          <div className="sm:w-48 shrink-0">
+            <h3 className="text-lg font-semibold">Profile</h3>
+            <p className="text-xs text-muted-foreground mt-1">
+              What guests see at the top of your booking page.
+            </p>
+          </div>
 
-        {/* Avatar row */}
-        <div className="flex items-center gap-4">
-          <div className="shrink-0">
-            {profile?.avatarUrl ? (
-              <Image
-                src={profile.avatarUrl}
-                alt={profile.displayName || "Avatar"}
-                width={64}
-                height={64}
-                className="w-16 h-16 rounded-full object-cover border-2 border-border"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-full bg-primary/20 flex items-center justify-center text-primary text-2xl font-bold border-2 border-border">
-                {profile?.displayName?.[0]?.toUpperCase() || "?"}
+          <div className="flex-1 space-y-5">
+            {/* Avatar row — #4: hint under buttons */}
+            <div className="flex items-start gap-4">
+              <div className="shrink-0">
+                {profile?.avatarUrl ? (
+                  <Image
+                    src={profile.avatarUrl}
+                    alt={profile.displayName || "Avatar"}
+                    width={64}
+                    height={64}
+                    className="w-16 h-16 rounded-full object-cover border-2 border-border"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-full bg-primary/20 flex items-center justify-center text-primary text-2xl font-bold border-2 border-border">
+                    {profile?.displayName?.[0]?.toUpperCase() || "?"}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingAvatar}
-              className="border border-border rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition flex items-center gap-2"
-            >
-              {uploadingAvatar ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : null}
-              Upload photo
-            </button>
-            {profile?.avatarUrl && (
-              <button
-                onClick={() => void handleRemoveAvatar()}
-                className="text-sm text-muted-foreground hover:text-foreground transition"
-              >
-                Remove
-              </button>
-            )}
-          </div>
-          <span className="text-xs text-muted-foreground ml-auto hidden sm:block">
-            Square image, at least 256 px. JPG or PNG.
-          </span>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleAvatarUpload}
-            className="hidden"
-          />
-        </div>
+              <div>
+                <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingAvatar}
+                    className="border border-border rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition flex items-center gap-2"
+                  >
+                    {uploadingAvatar && (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    )}
+                    Upload photo
+                  </button>
+                  {profile?.avatarUrl && (
+                    <button
+                      onClick={() => void handleRemoveAvatar()}
+                      className="text-sm text-muted-foreground hover:text-foreground transition"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1.5">
+                  Square image, at least 256 px. JPG or PNG.
+                </p>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleAvatarUpload}
+                className="hidden"
+              />
+            </div>
 
-        {/* Name */}
-        <div>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-            Name
-          </label>
-          <input
-            type="text"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-          />
-        </div>
+            {/* Name */}
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                Name
+              </label>
+              <input
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+              />
+            </div>
 
-        {/* Bio */}
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-medium text-muted-foreground">
-              Bio
-            </label>
-            <span className="text-xs text-muted-foreground">
-              {bio.length} / 500
-            </span>
-          </div>
-          <textarea
-            value={bio}
-            onChange={(e) => setBio(e.target.value)}
-            placeholder="A line about you or what people book you for."
-            rows={3}
-            maxLength={500}
-            className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
-          />
-          <p className="text-xs text-muted-foreground mt-1">
-            A line about you or what people book you for.
-          </p>
-        </div>
+            {/* Bio — #8: 2 rows instead of 3 */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-muted-foreground">
+                  Bio
+                </label>
+                <span className="text-xs text-muted-foreground">
+                  {bio.length} / 500
+                </span>
+              </div>
+              <textarea
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                placeholder="A line about you or what people book you for."
+                rows={2}
+                maxLength={500}
+                className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
+              />
+              <p className="text-xs text-muted-foreground mt-1">
+                A line about you or what people book you for.
+              </p>
+            </div>
 
-        {/* Booking link */}
-        <div>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-            Booking link
-          </label>
-          <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
-            <span className="text-muted-foreground text-sm pl-4 select-none whitespace-nowrap border-r border-border pr-3 py-2.5">
-              slotitnow.com/
-            </span>
-            <span className="flex-1 py-2.5 px-3 text-sm text-foreground">
-              {bookingSlug}
-            </span>
-            <span className="flex items-center gap-1 text-xs text-green-500 pr-4 shrink-0">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Available
-            </span>
+            {/* Booking link */}
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                Booking link
+              </label>
+              <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
+                <span className="text-muted-foreground text-sm pl-4 select-none whitespace-nowrap border-r border-border pr-3 py-2.5">
+                  slotitnow.com/
+                </span>
+                <span className="flex-1 py-2.5 px-3 text-sm text-foreground">
+                  {bookingSlug}
+                </span>
+                <span className="flex items-center gap-1 text-xs text-green-500 pr-4 shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Available
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Changing this breaks links you have already shared.
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Changing this breaks links you have already shared.
-          </p>
         </div>
       </div>
 
       {/* ── ACCOUNT ── */}
-      <div className="bg-card border border-border rounded-xl p-6 mt-5 space-y-5">
-        <h3 className="text-lg font-semibold">Account</h3>
-        <p className="text-xs text-muted-foreground -mt-4">
-          Sign in email and how times are shown.
-        </p>
-
-        {/* Email */}
-        <div>
-          <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-            Email
-          </label>
-          <div className="flex items-center gap-3">
-            <input
-              type="email"
-              value={profile?.email || ""}
-              disabled
-              className="flex-1 bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-muted-foreground cursor-not-allowed"
-            />
-            <button className="border border-border rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-muted transition shrink-0">
-              Change
-            </button>
-          </div>
-          <p className="flex items-center gap-1 text-xs text-green-500 mt-1.5">
-            <CheckCircle2 className="w-3 h-3" />
-            Verified
-          </p>
-        </div>
-
-        {/* Timezone + Time format row */}
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4">
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-              Time zone
-            </label>
-            <select
-              value={timezone}
-              onChange={(e) => setTimezone(e.target.value)}
-              className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
-            >
-              {TIMEZONES.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tzLabel(tz)}
-                </option>
-              ))}
-            </select>
+      <div className="bg-card border border-border rounded-xl p-6 mt-5">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
+          <div className="sm:w-48 shrink-0">
+            <h3 className="text-lg font-semibold">Account</h3>
             <p className="text-xs text-muted-foreground mt-1">
-              Detected from your browser.
+              Sign in email and how times are shown.
             </p>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-              Time format
-            </label>
-            <div className="flex border border-border rounded-lg overflow-hidden">
-              <button
-                onClick={() => setTimeFormat("12")}
-                className={`px-4 py-2.5 text-sm font-medium transition ${
-                  timeFormat === "12"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-background text-muted-foreground hover:bg-muted"
-                }`}
-              >
-                1:30 pm
-              </button>
-              <button
-                onClick={() => setTimeFormat("24")}
-                className={`px-4 py-2.5 text-sm font-medium transition border-l border-border ${
-                  timeFormat === "24"
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-background text-muted-foreground hover:bg-muted"
-                }`}
-              >
-                13:30
-              </button>
+
+          <div className="flex-1 space-y-5">
+            {/* Email — #6: verified uses amber instead of green */}
+            <div>
+              <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                Email
+              </label>
+              <div className="flex items-center gap-3">
+                <input
+                  type="email"
+                  value={profile?.email || ""}
+                  disabled
+                  className="flex-1 bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-muted-foreground cursor-not-allowed"
+                />
+                <button className="border border-border rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-muted transition shrink-0">
+                  Change
+                </button>
+              </div>
+              <p className="flex items-center gap-1 text-xs text-primary mt-1.5">
+                <ShieldCheck className="w-3 h-3" />
+                Verified
+              </p>
+            </div>
+
+            {/* Timezone + Time format */}
+            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4">
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                  Time zone
+                </label>
+                <select
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                >
+                  {TIMEZONES.map((tz) => (
+                    <option key={tz} value={tz}>
+                      {tzLabel(tz)}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Detected from your browser.
+                </p>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                  Time format
+                </label>
+                <div className="flex border border-border rounded-lg overflow-hidden">
+                  <button
+                    onClick={() => setTimeFormat("12")}
+                    className={`px-4 py-2.5 text-sm font-medium transition ${
+                      timeFormat === "12"
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-background text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    1:30 pm
+                  </button>
+                  <button
+                    onClick={() => setTimeFormat("24")}
+                    className={`px-4 py-2.5 text-sm font-medium transition border-l border-border ${
+                      timeFormat === "24"
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-background text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    13:30
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -461,41 +533,38 @@ export default function SettingsPage() {
 
       {/* ── AVAILABILITY ── */}
       <div className="bg-card border border-border rounded-xl p-6 mt-5">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-8">
-          <div className="sm:w-56 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
+          <div className="sm:w-48 shrink-0">
             <h3 className="text-lg font-semibold">Availability</h3>
             <p className="text-xs text-muted-foreground mt-1">
-              Weekly hours guests can book. Busy times on your calendar are always blocked.
+              Weekly hours guests can book. Busy times on your calendar are
+              always blocked.
             </p>
           </div>
 
-          <div className="flex-1 space-y-4">
-            {/* Now mode */}
-            <div className="bg-background border border-border rounded-lg px-4 py-3 flex items-center justify-between gap-4">
+          <div className="flex-1 space-y-5">
+            {/* Now mode — #2: green switch */}
+            <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-2 h-2 rounded-full bg-green-500 shrink-0" />
+                <div className="w-2.5 h-2.5 rounded-full bg-green-500 shrink-0" />
                 <div>
                   <p className="text-sm font-medium">Now mode</p>
                   <p className="text-xs text-muted-foreground">
-                    Show &quot;Available now&quot; when you&apos;re free inside these hours.
+                    Show &quot;Available now&quot; when you&apos;re free inside
+                    these hours.
                   </p>
                 </div>
               </div>
-              <button
-                className="w-11 h-6 rounded-full relative transition shrink-0 bg-primary"
-              >
-                <span className="absolute top-1 w-4 h-4 bg-white rounded-full transition-transform translate-x-5" />
-              </button>
+              <Toggle on={nowMode} onChange={() => setNowMode(!nowMode)} color="green" />
             </div>
 
-            {/* Day rows */}
+            {/* Day rows — #1: proper switches, #5: no inner border box, #7: tooltip on + */}
             {loadingAvailability ? (
               <div className="flex justify-center py-8">
                 <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
               </div>
             ) : (
-              <div className="border border-border rounded-lg divide-y divide-border">
-                {/* Monday-first order: 1,2,3,4,5,6,0 */}
+              <div className="divide-y divide-border">
                 {[1, 2, 3, 4, 5, 6, 0].map((dayIndex) => {
                   const rule = rules.find((r) => r.dayOfWeek === dayIndex);
                   const enabled = rule?.enabled ?? false;
@@ -503,11 +572,11 @@ export default function SettingsPage() {
                   return (
                     <div
                       key={dayIndex}
-                      className="flex items-center gap-4 px-5 py-4"
+                      className="flex items-center gap-4 py-4"
                     >
-                      {/* Toggle */}
-                      <button
-                        onClick={() =>
+                      <Toggle
+                        on={enabled}
+                        onChange={() =>
                           rule &&
                           updateAvailability.mutate({
                             ruleId,
@@ -515,18 +584,8 @@ export default function SettingsPage() {
                             value: !enabled,
                           })
                         }
-                        className={`w-11 h-6 rounded-full relative transition shrink-0 ${
-                          enabled ? "bg-primary" : "bg-muted"
-                        }`}
-                      >
-                        <span
-                          className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${
-                            enabled ? "translate-x-5" : "translate-x-1"
-                          }`}
-                        />
-                      </button>
+                      />
 
-                      {/* Day name */}
                       <span
                         className={`w-28 text-sm shrink-0 ${
                           enabled
@@ -548,7 +607,7 @@ export default function SettingsPage() {
                                 value: e.target.value,
                               })
                             }
-                            className="bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                            className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
                           >
                             {TIME_OPTIONS.map((t) => (
                               <option key={t} value={t}>
@@ -556,7 +615,9 @@ export default function SettingsPage() {
                               </option>
                             ))}
                           </select>
-                          <span className="text-muted-foreground text-sm">to</span>
+                          <span className="text-muted-foreground text-sm">
+                            to
+                          </span>
                           <select
                             value={rule.endTime}
                             onChange={(e) =>
@@ -566,7 +627,7 @@ export default function SettingsPage() {
                                 value: e.target.value,
                               })
                             }
-                            className="bg-background border border-border rounded-lg px-3 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+                            className="bg-background border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
                           >
                             {TIME_OPTIONS.map((t) => (
                               <option key={t} value={t}>
@@ -574,7 +635,11 @@ export default function SettingsPage() {
                               </option>
                             ))}
                           </select>
-                          <button className="p-2 hover:bg-muted rounded-lg transition ml-auto shrink-0">
+                          <button
+                            className="p-1.5 hover:bg-muted rounded-lg transition shrink-0"
+                            title="Add another time range"
+                            aria-label="Add another time range"
+                          >
                             <Plus className="w-4 h-4 text-muted-foreground" />
                           </button>
                         </div>
@@ -595,11 +660,12 @@ export default function SettingsPage() {
       {/* ── BOOKING PAGES ── */}
       {profile?.brands && profile.brands.length > 0 && (
         <div className="bg-card border border-border rounded-xl p-6 mt-5">
-          <div className="flex flex-col sm:flex-row sm:items-start gap-4 sm:gap-8">
-            <div className="sm:w-56 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
+            <div className="sm:w-48 shrink-0">
               <h3 className="text-lg font-semibold">Booking pages</h3>
               <p className="text-xs text-muted-foreground mt-1">
-                Separate pages for each business or brand, each with its own link.
+                Separate pages for each business or brand, each with its own
+                link.
               </p>
               <button className="mt-3 border border-border rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition">
                 Add booking page
@@ -607,7 +673,6 @@ export default function SettingsPage() {
             </div>
 
             <div className="flex-1 space-y-2">
-              {/* Default / primary brand first */}
               {[...profile.brands]
                 .sort((a, b) =>
                   a === profile.brandId ? -1 : b === profile.brandId ? 1 : 0
@@ -636,6 +701,9 @@ export default function SettingsPage() {
                           </div>
                           <p className="text-xs text-muted-foreground">
                             slotitnow.com/{brandId}
+                            {" · "}
+                            {activeEventCount} meeting type
+                            {activeEventCount !== 1 ? "s" : ""}
                           </p>
                         </div>
                       </div>
@@ -658,10 +726,14 @@ export default function SettingsPage() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-1.5 hover:bg-muted rounded-lg transition"
+                          title="Open booking page"
                         >
                           <ExternalLink className="w-4 h-4 text-muted-foreground" />
                         </a>
-                        <button className="p-1.5 hover:bg-muted rounded-lg transition">
+                        <button
+                          className="p-1.5 hover:bg-muted rounded-lg transition"
+                          title="More options"
+                        >
                           <MoreHorizontal className="w-4 h-4 text-muted-foreground" />
                         </button>
                       </div>
@@ -675,28 +747,30 @@ export default function SettingsPage() {
 
       {/* ── STICKY SAVE BAR ── */}
       {hasChanges && (
-        <div className="fixed bottom-0 left-0 right-0 bg-card border-t border-border px-6 py-3 flex items-center justify-between z-50">
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 rounded-full bg-primary" />
-            <span className="text-sm text-muted-foreground">
-              You have unsaved changes
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleDiscard}
-              className="text-sm text-muted-foreground hover:text-foreground transition"
-            >
-              Discard
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 px-5 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
-            >
-              {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-              Save changes
-            </button>
+        <div className="fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50">
+          <div className="max-w-4xl mx-auto px-6 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-primary" />
+              <span className="text-sm text-muted-foreground">
+                You have unsaved changes
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={handleDiscard}
+                className="text-sm text-muted-foreground hover:text-foreground transition"
+              >
+                Discard
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={saving}
+                className="bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 px-5 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
+              >
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                Save changes
+              </button>
+            </div>
           </div>
         </div>
       )}

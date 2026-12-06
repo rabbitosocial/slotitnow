@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useCallback } from "react";
+import { Suspense, useMemo, useState, useCallback } from "react";
 import {
   Calendar,
   dateFnsLocalizer,
@@ -59,7 +59,15 @@ function makeMockEvents(): CalEvent[] {
   return events;
 }
 
-export default function TestCalPage() {
+export default function TestCalPageWrapper() {
+  return (
+    <Suspense fallback={<div className="p-10 text-center">Loading…</div>}>
+      <TestCalPage />
+    </Suspense>
+  );
+}
+
+function TestCalPage() {
   const [date, setDate] = useState(() => new Date());
   const [view, setView] = useState<View>(Views.MONTH);
   const events = useMemo(() => makeMockEvents(), []);
