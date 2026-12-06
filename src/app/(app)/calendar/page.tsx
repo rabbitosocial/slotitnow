@@ -76,9 +76,7 @@ export default function CalendarPage() {
   const [connectingCalendar, setConnectingCalendar] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
-  // Debug state for tracking API issues
-  const [debugState, setDebugState] = useState<string>("init");
-  const [debugLog, setDebugLog] = useState<string[]>([]);
+
 
   // All brand IDs the user has access to
   const brandIds = profile?.brands?.length
@@ -108,11 +106,11 @@ export default function CalendarPage() {
   });
 
   // 2) Fetch CRM meetings (Google Calendar synced) across all brands via CRM API
-  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError, status: crmStatus, fetchStatus: crmFetchStatus } = useQuery({
+  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError } = useQuery({
     queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
     enabled: brandIds.length > 0,
     queryFn: async () => {
-      setDebugLog(prev => [...prev, `queryFn started, brands=${brandIds.join(',')}`]);
+      console.log(`[Calendar] queryFn started, brands=${brandIds.join(',')}`);
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
 
@@ -139,14 +137,10 @@ export default function CalendarPage() {
       );
 
       const allMeetings = results.flatMap((r) => r.data ?? []);
-      // Update debug state
       const debugParts = brandResults.map(
         (b) => `${b.brand}:${b.count}${b.error ? `(ERR:${b.error.substring(0, 50)})` : ""}`
       );
-      const debugMsg = `brands=[${debugParts.join(", ")}] total=${allMeetings.length}`;
-      setDebugState(debugMsg);
-      setDebugLog(prev => [...prev, debugMsg]);
-      console.log('[Calendar] queryFn result:', debugMsg);
+      console.log(`[Calendar] queryFn result: brands=[${debugParts.join(", ")}] total=${allMeetings.length}`);
       return allMeetings;
     },
   });
@@ -154,37 +148,6 @@ export default function CalendarPage() {
   // Only block on CRM meetings loading — bookings query may fail
   // (e.g. missing Firestore index) and shouldn't hold up the page
   const isLoading = loadingMeetings;
-
-  // --- TEST DATA (remove once calendar works) ---
-  const testEvents: CalendarEvent[] = useMemo(() => [
-    {
-      id: "test-1",
-      title: "TEST: Morning Standup",
-      start: new Date(2026, 11, 6, 9, 0),
-      end: new Date(2026, 11, 6, 9, 30),
-      status: "confirmed",
-      guestEmail: "test@example.com",
-      source: "crm" as const,
-    },
-    {
-      id: "test-2",
-      title: "TEST: Afternoon Meeting",
-      start: new Date(2026, 11, 6, 14, 0),
-      end: new Date(2026, 11, 6, 15, 0),
-      status: "confirmed",
-      guestEmail: "test@example.com",
-      source: "crm" as const,
-    },
-    {
-      id: "test-3",
-      title: "TEST: Dec 10 Event",
-      start: new Date(2026, 11, 10, 11, 0),
-      end: new Date(2026, 11, 10, 12, 0),
-      status: "confirmed",
-      guestEmail: "test@example.com",
-      source: "crm" as const,
-    },
-  ], []);
 
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
@@ -248,9 +211,9 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id)
     );
 
-    // Include test events so we can verify rendering works
-    return [...testEvents, ...slotitEvents, ...dedupedCrm];
-  }, [testEvents, firestoreBookings, crmMeetings]);
+    console.log(`[Calendar] events: ${slotitEvents.length} slotit + ${dedupedCrm.length} crm = ${slotitEvents.length + dedupedCrm.length} total`);
+    return [...slotitEvents, ...dedupedCrm];
+  }, [firestoreBookings, crmMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
@@ -333,27 +296,10 @@ export default function CalendarPage() {
     );
   }
 
-  // Debug banner — remove once calendar is confirmed working
-  const sampleMeeting = crmMeetings[0];
-  const sampleInfo = sampleMeeting
-    ? ` | sample: ${JSON.stringify({ id: sampleMeeting.meetingId, title: sampleMeeting.title?.substring(0, 20), startTime: String(sampleMeeting.startTime)?.substring(0, 30), type: typeof sampleMeeting.startTime })}`
-    : " | no meetings";
-  const loadingInfo = `loading=[bookings:${loadingBookings},meetings:${loadingMeetings}] status=${crmStatus} fetch=${crmFetchStatus} testEvents=${testEvents.length}`;
-  const profileInfo = `profile=${profile ? `uid=${profile.uid?.substring(0,8)} brands=${brandIds.length}` : 'null'}`;
-  const debugInfo = `${debugState} | events=${events.length} | bookings=${firestoreBookings.length} | ${loadingInfo} | ${profileInfo}${sampleInfo}${crmError ? ` | CRM-ERR: ${String(crmError)}` : ""}${bookingsError ? ` | BOOKINGS-ERR: ${String(bookingsError).substring(0, 80)}` : ""}`;
+
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
-      {/* Debug banner — remove once calendar is confirmed working */}
-      <div className="mb-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/30 rounded text-xs font-mono text-yellow-200 break-all">
-        <div>{debugInfo}</div>
-        {debugLog.length > 0 && (
-          <div className="mt-1 pt-1 border-t border-yellow-500/20">
-            {debugLog.map((l, i) => <div key={i}>→ {l}</div>)}
-          </div>
-        )}
-      </div>
-
       <div className="flex items-center justify-between mb-3">
         <div>
           <h2 className="text-2xl font-bold">Calendar</h2>

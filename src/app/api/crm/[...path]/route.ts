@@ -39,7 +39,6 @@ async function handler(
   }
 
   try {
-    console.log(`[CRM Proxy] ${req.method} ${url.toString()} (auth: ${auth ? 'yes' : 'no'})`);
     const res = await fetch(url.toString(), {
       method: req.method,
       headers,
@@ -47,9 +46,6 @@ async function handler(
     });
 
     const data = await res.text();
-    console.log(`[CRM Proxy] Response: ${res.status} ${res.statusText}, ${data.length} bytes, content-type: ${res.headers.get('content-type')}`);
-    if (data.length < 500) console.log(`[CRM Proxy] Body: ${data}`);
-    else console.log(`[CRM Proxy] Body preview: ${data.substring(0, 200)}...`);
     return new NextResponse(data, {
       status: res.status,
       headers: {

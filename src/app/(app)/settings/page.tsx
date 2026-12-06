@@ -265,7 +265,7 @@ export default function SettingsPage() {
           </div>
           <div>
             <label className="block text-xs font-medium text-muted-foreground mb-1">
-              Username
+              Booking link
             </label>
             <div className="flex items-center bg-background border border-border rounded-lg overflow-hidden">
               <span className="text-muted-foreground text-xs pl-3 select-none whitespace-nowrap">
@@ -273,7 +273,7 @@ export default function SettingsPage() {
               </span>
               <input
                 type="text"
-                value={profile?.username || ""}
+                value={profile?.brandId || profile?.username || ""}
                 disabled
                 className="flex-1 bg-transparent py-2 pr-3 text-sm text-muted-foreground cursor-not-allowed min-w-0"
               />
