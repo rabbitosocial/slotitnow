@@ -66,7 +66,7 @@ interface CalendarEvent {
 export default function CalendarPage() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
-  const [date, setDate] = useState(new Date());
+  const [date, setDate] = useState(() => new Date());
   const [view, setView] = useState<View>(Views.MONTH);
 
   // Event editor state
@@ -332,6 +332,15 @@ export default function CalendarPage() {
 
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
+      {/* DEBUG BANNER — remove after fixing */}
+      <div className="bg-yellow-900/80 text-yellow-100 text-xs font-mono px-3 py-1.5 rounded mb-2 flex flex-wrap gap-x-4">
+        <span>events={events.length} (test={testEvents.length} crm={crmMeetings.length} fb={firestoreBookings.length})</span>
+        <span>brands=[{brandIds.join(",")}]</span>
+        <span>loading={String(isLoading)} loadMtg={String(loadingMeetings)} loadBk={String(loadingBookings)}</span>
+        {crmError && <span className="text-red-300">crmErr={String(crmError)}</span>}
+        {bookingsError && <span className="text-red-300">bkErr={String(bookingsError)}</span>}
+        <span>uid={profile?.uid?.slice(0,8) ?? "none"}</span>
+      </div>
       <div className="flex items-center justify-between mb-3">
         <div>
           <h2 className="text-2xl font-bold">Calendar</h2>
