@@ -8,9 +8,8 @@ import {
   Mail,
   ShieldCheck,
   Bot,
-  Calendar,
-  Share2,
-  Video,
+  CalendarCheck,
+  Link2,
 } from "lucide-react";
 
 export default function Home() {
@@ -228,8 +227,8 @@ export default function Home() {
 
           <div className="grid sm:grid-cols-3 gap-8 sm:gap-8">
             <div className="text-center">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-primary/10 flex items-center justify-center mx-auto mb-4 sm:mb-6">
-                <Calendar className="w-7 h-7 sm:w-8 sm:h-8 text-primary" />
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#1F1A12] border border-[#3A2E17] flex items-center justify-center mx-auto mb-4 sm:mb-6">
+                <CalendarCheck className="w-7 h-7 sm:w-8 sm:h-8 text-primary" />
               </div>
               <div className="text-sm font-bold text-primary mb-2">1</div>
               <h3 className="text-lg sm:text-xl font-semibold mb-2">
@@ -242,10 +241,10 @@ export default function Home() {
             </div>
 
             <div className="text-center">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-accent/10 flex items-center justify-center mx-auto mb-4 sm:mb-6">
-                <Share2 className="w-7 h-7 sm:w-8 sm:h-8 text-accent" />
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#1F1A12] border border-[#3A2E17] flex items-center justify-center mx-auto mb-4 sm:mb-6">
+                <Link2 className="w-7 h-7 sm:w-8 sm:h-8 text-primary" />
               </div>
-              <div className="text-sm font-bold text-accent mb-2">2</div>
+              <div className="text-sm font-bold text-primary mb-2">2</div>
               <h3 className="text-lg sm:text-xl font-semibold mb-2">
                 Share your link
               </h3>
@@ -256,10 +255,16 @@ export default function Home() {
             </div>
 
             <div className="text-center">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-green-500/10 flex items-center justify-center mx-auto mb-4 sm:mb-6">
-                <Video className="w-7 h-7 sm:w-8 sm:h-8 text-green-500" />
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#1F1A12] border border-[#3A2E17] flex items-center justify-center mx-auto mb-4 sm:mb-6">
+                {/* Slot list with live green dot — echoes the logo mark */}
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="3" y="4" width="14" height="4" rx="2" stroke="#D9A04F" strokeWidth="1.6" opacity="0.55" />
+                  <rect x="3" y="10.5" width="18" height="4.5" rx="2.25" fill="#D9A04F" />
+                  <rect x="3" y="17.5" width="11" height="2.5" rx="1.25" fill="#D9A04F" opacity="0.55" />
+                  <circle cx="20.5" cy="5.5" r="2.5" fill="#3CCB9F" />
+                </svg>
               </div>
-              <div className="text-sm font-bold text-green-500 mb-2">3</div>
+              <div className="text-sm font-bold text-primary mb-2">3</div>
               <h3 className="text-lg sm:text-xl font-semibold mb-2">
                 Meet now or later
               </h3>
