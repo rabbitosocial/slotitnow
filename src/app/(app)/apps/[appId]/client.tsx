@@ -108,12 +108,6 @@ export default function AppDetailClient({
   const calAccounts = status.calendarAccounts;
   const gmailAccounts = status.gmailAccounts;
 
-  // Brands that don't yet have a Gmail account connected
-  const unconnectedGmailBrands = useMemo(() => {
-    const connectedBrands = new Set(gmailAccounts.map((a) => a.brandId));
-    return userBrandIds.filter((b) => !connectedBrands.has(b));
-  }, [userBrandIds, gmailAccounts]);
-
   // All brands the user has — merge profile + calendar-account brands
   const userBrandIds = useMemo(() => {
     const set = new Set<string>();
@@ -129,6 +123,12 @@ export default function AppDetailClient({
     }
     return Array.from(set);
   }, [profile?.brandId, profile?.brands, calAccounts]);
+
+  // Brands that don't yet have a Gmail account connected
+  const unconnectedGmailBrands = useMemo(() => {
+    const connectedBrands = new Set(gmailAccounts.map((a) => a.brandId));
+    return userBrandIds.filter((b) => !connectedBrands.has(b));
+  }, [userBrandIds, gmailAccounts]);
 
   // Fetch calendar + gmail mappings on mount
   useEffect(() => {
