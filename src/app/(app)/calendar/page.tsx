@@ -52,15 +52,14 @@ const localizer = dateFnsLocalizer({
   locales: { "en-US": enUS },
 });
 
-// Event colors
-const EVENT_COLORS: Record<string, string> = {
-  confirmed: "#4CAF50",
-  cancelled: "#F44336",
-  rescheduled: "#FF9800",
-};
-
 // Use EditableEvent as the calendar event type (compatible with react-big-calendar)
 type CalendarEvent = EditableEvent;
+
+/** Stable key identifying which calendar an event belongs to. */
+function calendarKeyOf(event: CalendarEvent): string {
+  if (event.source === "slotit") return "slotit";
+  return event.calendarId || event.calendarName || "unknown";
+}
 
 export default function CalendarPage() {
   const { profile } = useAuth();
@@ -77,6 +76,11 @@ export default function CalendarPage() {
   );
   const [connectingCalendar, setConnectingCalendar] = useState(false);
   const [syncing, setSyncing] = useState(false);
+
+  // Calendar legend filter — hidden calendar keys
+  const [hiddenCalendars, setHiddenCalendars] = useState<Set<string>>(
+    new Set(),
+  );
 
   // All brand IDs the user has access to
   const brandIds = profile?.brands?.length
@@ -158,8 +162,10 @@ export default function CalendarPage() {
 
   const isLoading = loadingMeetings;
 
-  // Merge both sources into calendar events
-  const events: CalendarEvent[] = useMemo(() => {
+  // ---------------------------------------------------------------------------
+  // Merge both sources into calendar events (before legend filtering)
+  // ---------------------------------------------------------------------------
+  const allEvents: CalendarEvent[] = useMemo(() => {
     // SlotIt bookings from Firestore
     const slotitEvents: CalendarEvent[] = firestoreBookings.map((b) => ({
       id: b.id,
@@ -252,23 +258,84 @@ export default function CalendarPage() {
     );
   }, [firestoreBookings, brandMeetings]);
 
+  // ---------------------------------------------------------------------------
+  // Calendar legend — unique calendars derived from events
+  // ---------------------------------------------------------------------------
+  const calendarLegend = useMemo(() => {
+    const map = new Map<
+      string,
+      { name: string; color: string; count: number }
+    >();
+
+    for (const ev of allEvents) {
+      const key = calendarKeyOf(ev);
+      const existing = map.get(key);
+      if (existing) {
+        existing.count++;
+      } else {
+        map.set(key, {
+          name:
+            ev.source === "slotit"
+              ? "SlotIt"
+              : ev.calendarName || ev.accountEmail || "Calendar",
+          color:
+            ev.source === "slotit"
+              ? "#E39C43"
+              : ev.calendarColor || "#4285f4",
+          count: 1,
+        });
+      }
+    }
+
+    // Sort by event count descending so the busiest calendars appear first
+    return Array.from(map.entries())
+      .map(([key, val]) => ({ key, ...val }))
+      .sort((a, b) => b.count - a.count);
+  }, [allEvents]);
+
+  // ---------------------------------------------------------------------------
+  // Filtered events (respecting legend toggles)
+  // ---------------------------------------------------------------------------
+  const events: CalendarEvent[] = useMemo(() => {
+    if (hiddenCalendars.size === 0) return allEvents;
+    return allEvents.filter(
+      (e) => !hiddenCalendars.has(calendarKeyOf(e)),
+    );
+  }, [allEvents, hiddenCalendars]);
+
+  const toggleCalendar = useCallback((key: string) => {
+    setHiddenCalendars((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  // ---------------------------------------------------------------------------
+  // Event style — calendar-colored (matches CRM)
+  // ---------------------------------------------------------------------------
   const eventPropGetter = useCallback(
-    (event: CalendarEvent) => ({
-      style: {
-        backgroundColor:
-          event.status === "cancelled"
-            ? EVENT_COLORS.cancelled
-            : event.status === "rescheduled"
-              ? EVENT_COLORS.rescheduled
-              : event.calendarColor || EVENT_COLORS.confirmed || "#E39C43",
-        color: "#fff",
-        borderRadius: "4px",
-        border:
-          event.source === "slotit" ? "2px solid #E39C43" : "none",
-        fontSize: "0.8rem",
-        cursor: "pointer",
-      },
-    }),
+    (event: CalendarEvent) => {
+      let bg: string;
+      if (event.status === "cancelled") bg = "#F44336";
+      else if (event.status === "rescheduled") bg = "#FF9800";
+      else if (event.calendarColor) bg = event.calendarColor;
+      else if (event.source === "slotit") bg = "#E39C43";
+      else bg = "#4285f4"; // Google blue default
+
+      return {
+        style: {
+          backgroundColor: bg,
+          color: "#fff",
+          borderRadius: "4px",
+          border:
+            event.source === "slotit" ? "2px solid #E39C43" : "none",
+          fontSize: "0.8rem",
+          cursor: "pointer",
+        },
+      };
+    },
     [],
   );
 
@@ -459,25 +526,55 @@ export default function CalendarPage() {
             )}
             Connect Calendar
           </button>
-          {/* Legend */}
-          <div className="flex gap-4 flex-wrap">
-            {Object.entries(EVENT_COLORS).map(([status, color]) => (
-              <div
-                key={status}
-                className="flex items-center gap-1.5 text-xs"
-              >
-                <div
-                  className="w-3 h-3 rounded-full"
-                  style={{ backgroundColor: color }}
-                />
-                <span className="capitalize text-muted-foreground">
-                  {status}
-                </span>
-              </div>
-            ))}
-          </div>
         </div>
       </div>
+
+      {/* Calendar legend — filterable pills (matches CRM style) */}
+      {calendarLegend.length > 0 && (
+        <div className="flex gap-2 flex-wrap items-center mb-3">
+          {calendarLegend.map(({ key, name, color }) => {
+            const hidden = hiddenCalendars.has(key);
+            return (
+              <button
+                key={key}
+                onClick={() => toggleCalendar(key)}
+                className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border transition-all ${
+                  hidden
+                    ? "opacity-40 border-border"
+                    : "border-border hover:bg-muted"
+                }`}
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: color }}
+                />
+                <span
+                  className={
+                    hidden
+                      ? "text-muted-foreground/50 line-through"
+                      : "text-muted-foreground"
+                  }
+                >
+                  {name}
+                </span>
+                {!hidden && (
+                  <span className="text-muted-foreground/50 ml-0.5">
+                    ×
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          {hiddenCalendars.size > 0 && (
+            <button
+              onClick={() => setHiddenCalendars(new Set())}
+              className="text-xs text-primary hover:underline ml-1"
+            >
+              Show all
+            </button>
+          )}
+        </div>
+      )}
 
       <div
         className="bg-card border border-border rounded-xl p-4 flex-1 min-h-0"
