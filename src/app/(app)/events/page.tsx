@@ -11,7 +11,7 @@ import {
   setDoc,
   deleteDoc,
   Timestamp,
-} from "firebase/firestore";
+} from "firebase/firestore/lite";
 import { db } from "@/lib/firestore";
 import { nanoid } from "nanoid";
 import {

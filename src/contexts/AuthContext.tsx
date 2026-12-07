@@ -15,7 +15,7 @@ import {
   updateProfile,
   type User,
 } from "firebase/auth";
-import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore/lite";
 import { auth } from "@/lib/firebase";
 import { db } from "@/lib/firestore";
 import type { UserProfile } from "@/lib/types";

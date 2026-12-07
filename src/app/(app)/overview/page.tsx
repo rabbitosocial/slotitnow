@@ -9,7 +9,7 @@ import {
   orderBy,
   getDocs,
   Timestamp,
-} from "firebase/firestore";
+} from "firebase/firestore/lite";
 import { db } from "@/lib/firestore";
 import {
   Calendar,

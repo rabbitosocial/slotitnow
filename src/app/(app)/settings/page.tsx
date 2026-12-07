@@ -9,7 +9,7 @@ import {
   Timestamp,
   collection,
   getDocs,
-} from "firebase/firestore";
+} from "firebase/firestore/lite";
 import { db } from "@/lib/firestore";
 import {
   getStorage,

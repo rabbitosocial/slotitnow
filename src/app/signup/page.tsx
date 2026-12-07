@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore/lite";
 import { db } from "@/lib/firestore";
 import { useAuth } from "@/contexts/AuthContext";
 import { getRecaptchaToken, loadRecaptcha } from "@/lib/recaptcha";

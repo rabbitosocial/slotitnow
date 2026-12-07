@@ -28,7 +28,7 @@ import {
   where,
   orderBy,
   Timestamp,
-} from "firebase/firestore";
+} from "firebase/firestore/lite";
 import { db } from "@/lib/firestore";
 import type { Booking } from "@/lib/types";
 import {

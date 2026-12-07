@@ -4,6 +4,16 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  serverExternalPackages: ["firebase-admin"],
+  experimental: {
+    optimizePackageImports: [
+      "firebase/firestore/lite",
+      "firebase/auth",
+      "firebase/storage",
+      "lucide-react",
+      "date-fns",
+    ],
+  },
   images: {
     remotePatterns: [
       {

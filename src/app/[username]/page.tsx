@@ -12,7 +12,7 @@ import {
   doc,
   setDoc,
   Timestamp,
-} from "firebase/firestore";
+} from "firebase/firestore/lite";
 import { db } from "@/lib/firestore";
 import type { UserProfile, EventType, AvailabilityRule, Booking } from "@/lib/types";
 import {
