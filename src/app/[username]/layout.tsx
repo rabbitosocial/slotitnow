@@ -42,19 +42,20 @@ export async function generateMetadata({
       displayName = data.displayName || username;
       bio = data.bio || "";
 
-      // If slug is a brand, fetch brand name for richer metadata
-      const resolvedBrand = data.brands?.includes(slug) || data.brandId === slug ? slug : null;
-      if (resolvedBrand) {
-        try {
-          const brandRes = await fetch(`https://brand-687531867017.northamerica-northeast1.run.app?brandId=${encodeURIComponent(resolvedBrand)}`);
-          if (brandRes.ok) {
-            const brandData = (await brandRes.json()) as { name?: string };
-            if (brandData.name && brandData.name !== resolvedBrand) {
-              displayName = `${displayName} — ${brandData.name}`;
-            }
+      // Always try fetching brand data for the slug (covers username-as-brand, brands array, and brandId matches)
+      const resolvedBrand = data.brandId || slug;
+      try {
+        const brandRes = await fetch(`https://brand-687531867017.northamerica-northeast1.run.app?brandId=${encodeURIComponent(resolvedBrand)}`);
+        if (brandRes.ok) {
+          const brandData = (await brandRes.json()) as { name?: string; slogan?: string };
+          if (brandData.name && brandData.name !== resolvedBrand) {
+            displayName = `${displayName} — ${brandData.name}`;
           }
-        } catch { /* non-critical */ }
-      }
+          if (brandData.slogan && !bio) {
+            bio = brandData.slogan;
+          }
+        }
+      } catch { /* non-critical */ }
     }
   } catch {
     // fall back to username

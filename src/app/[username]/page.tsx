@@ -238,7 +238,7 @@ function Inner() {
 
         const profile = pubData.profile as UserProfile;
         setHost(profile);
-        const resolvedBrandId = pubData.brandId || profile.brandId || null;
+        const resolvedBrandId = pubData.brandId || pubData.matchedBrand || profile.brandId || slug;
         setBrandId(resolvedBrandId);
 
         // Fetch brand branding (logo, colors, name) for the resolved brand
@@ -643,14 +643,32 @@ function Inner() {
           </div>
         )}
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 800, color: INK, fontFamily: "Inter, sans-serif", letterSpacing: "-0.02em" }}>
-            {host.displayName || host.username}
-          </h1>
-          {brand?.name && brand.name !== (host.displayName || host.username) && (
-            <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
-              {brand.name}
-            </p>
-          )}
+          {(() => {
+            // Use brand name as primary when profile has no proper displayName
+            const hasRealName = host.displayName && host.displayName !== host.username;
+            const heading = hasRealName ? host.displayName : (brand?.name || host.displayName || host.username);
+            // Show brand name as subtitle only when heading is the user's real name
+            const showBrandSub = hasRealName && brand?.name && brand.name !== host.displayName;
+            // Show @username when brand name is used as heading
+            const showUserSub = !hasRealName && brand?.name;
+            return (
+              <>
+                <h1 style={{ fontSize: 22, fontWeight: 800, color: INK, fontFamily: "Inter, sans-serif", letterSpacing: "-0.02em" }}>
+                  {heading}
+                </h1>
+                {showBrandSub && (
+                  <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
+                    {brand!.name}
+                  </p>
+                )}
+                {showUserSub && (
+                  <p style={{ fontSize: 14, fontWeight: 500, color: HINT, fontFamily: "Inter, sans-serif" }}>
+                    @{host.username}
+                  </p>
+                )}
+              </>
+            );
+          })()}
           {(() => {
             const resolvedBio = (() => {
               // If a brand is active and has a designation, show "Designation, BrandName"
@@ -660,7 +678,7 @@ function Inner() {
               return host.bio;
             })();
             return resolvedBio ? (
-              <p style={{ fontSize: 15, color: SECONDARY, fontFamily: "Inter, sans-serif", marginTop: brand?.name ? 2 : 0 }}>{resolvedBio}</p>
+              <p style={{ fontSize: 15, color: SECONDARY, fontFamily: "Inter, sans-serif", marginTop: 2 }}>{resolvedBio}</p>
             ) : null;
           })()}
         </div>
