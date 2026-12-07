@@ -115,6 +115,40 @@ export async function saveEmailTemplates(
   return data.templates;
 }
 
+// ─── Brand Designations ──────────────────────────────────────────────────────
+
+export type BrandDesignations = Record<string, string>;
+
+/** Fetch brand designations for the current user. */
+export async function getBrandDesignations(): Promise<BrandDesignations> {
+  const res = await fetch("/api/brand-designations", {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(`Failed to fetch designations: ${res.status}`);
+  const data = (await res.json()) as { designations: BrandDesignations };
+  return data.designations;
+}
+
+/** Save brand designations. */
+export async function saveBrandDesignations(
+  designations: BrandDesignations,
+): Promise<BrandDesignations> {
+  const res = await fetch("/api/brand-designations", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authHeaders()),
+    },
+    body: JSON.stringify({ designations }),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error((errBody as { error?: string }).error || `Failed to save designations: ${res.status}`);
+  }
+  const data = (await res.json()) as { designations: BrandDesignations };
+  return data.designations;
+}
+
 /** Save or clear a brand → Gmail mapping. */
 export async function setGmailMapping(
   brandId: string,

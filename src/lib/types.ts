@@ -20,6 +20,8 @@ export interface UserProfile {
   brandId?: string;
   /** All Rabbito brands the user has access to */
   brands?: string[];
+  /** Per-brand designation/title shown on the public booking page */
+  brandDesignations?: Record<string, string>;
   onboardingComplete: boolean;
   createdAt: Timestamp;
   updatedAt: Timestamp;

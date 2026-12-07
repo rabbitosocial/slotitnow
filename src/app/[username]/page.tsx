@@ -649,7 +649,18 @@ function Inner() {
               {brand.name}
             </p>
           )}
-          {host.bio && <p style={{ fontSize: 15, color: SECONDARY, fontFamily: "Inter, sans-serif", marginTop: brand?.name ? 2 : 0 }}>{host.bio}</p>}
+          {(() => {
+            const resolvedBio = (() => {
+              // If a brand is active and has a designation, show "Designation, BrandName"
+              const desig = brandId && host.brandDesignations?.[brandId];
+              if (desig && brand?.name) return `${desig}, ${brand.name}`;
+              if (desig) return desig;
+              return host.bio;
+            })();
+            return resolvedBio ? (
+              <p style={{ fontSize: 15, color: SECONDARY, fontFamily: "Inter, sans-serif", marginTop: brand?.name ? 2 : 0 }}>{resolvedBio}</p>
+            ) : null;
+          })()}
         </div>
       </div>
     </div>

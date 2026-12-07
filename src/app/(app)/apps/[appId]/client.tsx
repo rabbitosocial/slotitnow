@@ -21,6 +21,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { getApp } from "@/lib/app-store";
 import GoogleCalendarIcon from "@/components/icons/GoogleCalendarIcon";
+import GmailIcon from "@/components/icons/GmailIcon";
 import {
   useAppStatus,
   type CalendarAccountWithBrand,
@@ -36,9 +37,12 @@ import {
   setGmailMapping,
   getEmailTemplates,
   saveEmailTemplates,
+  getBrandDesignations,
+  saveBrandDesignations,
   type GmailMappings,
   type GmailMapping,
   type EmailTemplateSettings,
+  type BrandDesignations,
 } from "@/lib/api/gmail";
 
 // Google Calendar actions
@@ -56,6 +60,7 @@ import type { GmailAccountWithBrand } from "@/lib/hooks/use-app-status";
 /** App icon components — branded SVGs for known apps, Lucide fallback */
 const APP_ICON_COMPONENTS: Record<string, React.ComponentType<{ size?: number }>> = {
   "google-calendar": GoogleCalendarIcon,
+  gmail: GmailIcon,
 };
 const APP_LUCIDE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   gmail: Mail,
@@ -97,6 +102,8 @@ export default function AppDetailClient({
   const [savingMapping, setSavingMapping] = useState<string | null>(null);
   const [emailTemplates, setEmailTemplates] = useState<EmailTemplateSettings>({});
   const [emailTemplatesLoaded, setEmailTemplatesLoaded] = useState(false);
+  const [brandDesignations, setBrandDesignations] = useState<BrandDesignations>({});
+  const [designationsLoaded, setDesignationsLoaded] = useState(false);
 
   const calAccounts = status.calendarAccounts;
   const gmailAccounts = status.gmailAccounts;
@@ -128,6 +135,9 @@ export default function AppDetailClient({
     getEmailTemplates()
       .then((t) => { setEmailTemplates(t); setEmailTemplatesLoaded(true); })
       .catch(() => setEmailTemplatesLoaded(true));
+    getBrandDesignations()
+      .then((d) => { setBrandDesignations(d); setDesignationsLoaded(true); })
+      .catch(() => setDesignationsLoaded(true));
   }, []);
 
   // Refetch on window focus (OAuth popup return)
@@ -588,6 +598,21 @@ export default function AppDetailClient({
           />
         )}
 
+      {/* Brand Designation — per-brand title on public booking page */}
+      {app.provider === "gmail" &&
+        status.connected &&
+        designationsLoaded &&
+        userBrandIds.length > 0 && (
+          <BrandDesignationSection
+            userBrandIds={userBrandIds}
+            designations={brandDesignations}
+            onSave={async (updated) => {
+              const saved = await saveBrandDesignations(updated);
+              setBrandDesignations(saved);
+            }}
+          />
+        )}
+
       {/* Connect button (when not connected) */}
       {!status.connected && !status.loading && (
         <div className="mt-5">
@@ -866,6 +891,96 @@ function EmailTemplateEditor({
           Reset to defaults
         </button>
       </div>
+    </div>
+  );
+}
+
+// ── Brand Designation Section ────────────────────────────────────────
+
+function BrandDesignationSection({
+  userBrandIds,
+  designations,
+  onSave,
+}: {
+  userBrandIds: string[];
+  designations: BrandDesignations;
+  onSave: (updated: BrandDesignations) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<BrandDesignations>({ ...designations });
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    setDraft({ ...designations });
+    setDirty(false);
+  }, [designations]);
+
+  function update(brandId: string, value: string) {
+    setDraft((prev) => ({ ...prev, [brandId]: value }));
+    setDirty(true);
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      // Only send non-empty values
+      const payload: BrandDesignations = {};
+      for (const [k, v] of Object.entries(draft)) {
+        if (v.trim()) payload[k] = v.trim();
+      }
+      await onSave(payload);
+      setDirty(false);
+      toast.success("Designations saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-6 mt-5">
+      <h3 className="text-lg font-semibold mb-1">Brand Designation</h3>
+      <p className="text-sm text-muted-foreground mb-5">
+        Set a title/role shown on the public booking page for each brand (e.g. &quot;Founder&quot;, &quot;Creative Director&quot;).
+      </p>
+
+      <div className="space-y-4">
+        {userBrandIds.map((brandId) => {
+          const bc = brandColor(brandId);
+          return (
+            <div key={brandId} className="flex items-center gap-3">
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full min-w-[80px] justify-center ${bc.bg} ${bc.text}`}
+              >
+                <span className={`w-2 h-2 rounded-full ${bc.dot}`} />
+                {brandId}
+              </span>
+              <input
+                type="text"
+                value={draft[brandId] || ""}
+                onChange={(e) => update(brandId, e.target.value)}
+                placeholder="e.g. Founder, CEO, Creative Director"
+                maxLength={100}
+                className="flex-1 text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
+              />
+            </div>
+          );
+        })}
+      </div>
+
+      {dirty && (
+        <div className="mt-4 pt-4 border-t border-border">
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg px-4 py-2 hover:opacity-90 transition disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+            Save
+          </button>
+        </div>
+      )}
     </div>
   );
 }
