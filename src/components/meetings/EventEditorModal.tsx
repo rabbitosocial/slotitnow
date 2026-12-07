@@ -96,6 +96,20 @@ const RECURRENCE_RULES: Record<RecurrenceOption, string[] | undefined> = {
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+/**
+ * Meeting externalId is stored as `calendarId::googleEventId` in Firestore.
+ * The Google Calendar API needs just the bare `googleEventId` for
+ * update/delete, so strip the calendarId prefix.
+ */
+function bareGoogleEventId(externalId: string, calendarId?: string): string {
+  if (calendarId && externalId.startsWith(calendarId + "::")) {
+    return externalId.slice(calendarId.length + 2);
+  }
+  // Fallback: split on first "::"
+  const idx = externalId.indexOf("::");
+  return idx >= 0 ? externalId.slice(idx + 2) : externalId;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Component                                                         */
 /* ------------------------------------------------------------------ */
@@ -258,7 +272,7 @@ export function EventEditorModal({
       if (isEdit && editEvent?.externalId) {
         await updateGoogleCalendarEvent({
           ...input,
-          eventId: editEvent.externalId,
+          eventId: bareGoogleEventId(editEvent.externalId, editEvent.calendarId),
         });
         toast.success("Event updated");
       } else {
@@ -291,11 +305,12 @@ export function EventEditorModal({
 
     setDeleting(true);
     try {
+      const googleEventId = bareGoogleEventId(editEvent.externalId, editEvent.calendarId);
       await deleteGoogleCalendarEvent({
         brandId: editEvent.brandId,
         accountKey: editEvent.accountKey,
         calendarId: editEvent.calendarId,
-        eventId: editEvent.externalId,
+        eventId: googleEventId,
         ...(editEvent.recurringEventId
           ? {
               scope: "single" as const,
