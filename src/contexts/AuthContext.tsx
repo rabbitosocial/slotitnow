@@ -5,23 +5,19 @@ import {
   useContext,
   useEffect,
   useState,
+  useCallback,
   type ReactNode,
 } from "react";
-import {
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  signOut as firebaseSignOut,
-  updateProfile,
-  type User,
-} from "firebase/auth";
-import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore/lite";
-import { auth } from "@/lib/firebase";
-import { db } from "@/lib/firestore";
 import type { UserProfile } from "@/lib/types";
 
+interface AuthUser {
+  uid: string;
+  email: string;
+  displayName?: string;
+}
+
 interface AuthContextType {
-  user: User | null;
+  user: AuthUser | null;
   profile: UserProfile | null;
   loading: boolean;
   signUp: (
@@ -35,48 +31,161 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  getToken: () => string | null;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
 
+function saveTokens(token: string, refreshToken: string) {
+  localStorage.setItem("slotit-token", token);
+  localStorage.setItem("slotit-refreshToken", refreshToken);
+}
+
+function clearTokens() {
+  localStorage.removeItem("slotit-token");
+  localStorage.removeItem("slotit-refreshToken");
+  localStorage.removeItem("slotit-user");
+}
+
+function getSavedToken(): string | null {
+  return localStorage.getItem("slotit-token");
+}
+
+function getSavedRefreshToken(): string | null {
+  return localStorage.getItem("slotit-refreshToken");
+}
+
+async function refreshIdToken(): Promise<string | null> {
+  const refreshToken = getSavedRefreshToken();
+  if (!refreshToken) return null;
+
+  try {
+    const res = await fetch("/api/auth?path=user", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken, action: "refresh_token" }),
+    });
+    const data = await res.json();
+    if (data.id_token) {
+      saveTokens(data.id_token, data.refresh_token || refreshToken);
+      return data.id_token;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchProfile(token: string): Promise<UserProfile | null> {
+  try {
+    const res = await fetch("/api/meetings/profile", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as UserProfile;
+  } catch {
+    return null;
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Fetch user profile from Firestore
-  async function fetchProfile(uid: string): Promise<UserProfile | null> {
-    const snap = await getDoc(doc(db, "users", uid));
-    if (!snap.exists()) return null;
-    // Ensure uid is always set from the document ID
-    return { ...snap.data(), uid: snap.id } as UserProfile;
-  }
-
-  // Listen to auth state
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        try {
-          const p = await fetchProfile(firebaseUser.uid);
-          setUser(firebaseUser);
-          setProfile(p);
-        } catch (err) {
-          console.error("[Auth] Failed to fetch profile:", err);
-          // Can't load profile — sign them out so they don't land in a broken dashboard
-          await firebaseSignOut(auth);
-          setUser(null);
-          setProfile(null);
-        }
-      } else {
-        setUser(null);
-        setProfile(null);
-      }
-      setLoading(false);
-    });
-    return unsubscribe;
+  const getToken = useCallback((): string | null => {
+    return getSavedToken();
   }, []);
 
-  // Sign up
+  // Boot: check for existing token and validate it
+  useEffect(() => {
+    async function init() {
+      const token = getSavedToken();
+      if (!token) {
+        setLoading(false);
+        return;
+      }
+
+      // Validate token by fetching current user from auth API
+      try {
+        const res = await fetch("/api/auth?path=user", {
+          headers: { Authorization: token },
+        });
+        const data = await res.json();
+
+        if (res.ok && data.success !== false) {
+          const users = data.users || [data];
+          const u = users[0] || data;
+          const authUser: AuthUser = {
+            uid: u.localId || u.uid || "",
+            email: u.email || "",
+            displayName: u.displayName || "",
+          };
+          setUser(authUser);
+
+          // Fetch profile from meetings API
+          const p = await fetchProfile(token);
+          setProfile(p);
+        } else {
+          // Token expired, try refresh
+          const newToken = await refreshIdToken();
+          if (newToken) {
+            const retryRes = await fetch("/api/auth?path=user", {
+              headers: { Authorization: newToken },
+            });
+            const retryData = await retryRes.json();
+            if (retryRes.ok && retryData.success !== false) {
+              const users = retryData.users || [retryData];
+              const u = users[0] || retryData;
+              setUser({
+                uid: u.localId || u.uid || "",
+                email: u.email || "",
+                displayName: u.displayName || "",
+              });
+              const p = await fetchProfile(newToken);
+              setProfile(p);
+            } else {
+              clearTokens();
+            }
+          } else {
+            clearTokens();
+          }
+        }
+      } catch {
+        clearTokens();
+      }
+      setLoading(false);
+    }
+    init();
+  }, []);
+
+  // Sign in
+  async function signIn(email: string, password: string) {
+    const res = await fetch("/api/auth", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, returnSecureToken: true }),
+    });
+    const data = await res.json();
+
+    if (!res.ok || !data.idToken) {
+      throw new Error(data.message || "Authentication failed");
+    }
+
+    saveTokens(data.idToken, data.refreshToken);
+
+    const authUser: AuthUser = {
+      uid: data.localId || "",
+      email: data.email || email,
+      displayName: data.displayName || "",
+    };
+    setUser(authUser);
+
+    const p = await fetchProfile(data.idToken);
+    setProfile(p);
+  }
+
+  // Sign up — creates Firebase Auth user via auth API, then creates profile via meetings API
   async function signUp(
     email: string,
     password: string,
@@ -85,12 +194,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     firstName?: string,
     lastName?: string
   ) {
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await updateProfile(cred.user, { displayName });
+    // For now, sign up goes through Firebase Auth REST API (create user)
+    // The auth service will need a signup endpoint. For SlotIt we'll use
+    // the Firebase Identity Toolkit directly via our proxy.
+    const createRes = await fetch("/api/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password, displayName, username, firstName, lastName }),
+    });
+    const createData = await createRes.json();
 
-    const now = Timestamp.now();
+    if (!createRes.ok || !createData.idToken) {
+      throw new Error(createData.message || "Failed to create account");
+    }
+
+    saveTokens(createData.idToken, createData.refreshToken);
+
+    const authUser: AuthUser = {
+      uid: createData.localId || "",
+      email,
+      displayName,
+    };
+    setUser(authUser);
+
+    // Create profile via meetings API
+    const now = new Date().toISOString() as unknown as import("@/lib/types").Timestamp;
     const userProfile: UserProfile = {
-      uid: cred.user.uid,
+      uid: createData.localId,
       email,
       firstName: firstName || displayName.split(" ")[0] || displayName,
       lastName: lastName || displayName.split(" ").slice(1).join(" ") || "",
@@ -99,47 +229,64 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       username: username.toLowerCase(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       plan: "free",
-      brandId: `slotitnow-${cred.user.uid}`,
+      brandId: `slotitnow-${createData.localId}`,
       onboardingComplete: false,
       createdAt: now,
       updatedAt: now,
     };
 
-    // Create user doc
-    await setDoc(doc(db, "users", cred.user.uid), userProfile);
+    await fetch("/api/meetings/profile", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${createData.idToken}`,
+      },
+      body: JSON.stringify(userProfile),
+    });
 
     // Create default availability (Mon-Fri 9-5)
-    const days = [1, 2, 3, 4, 5]; // Mon-Fri
+    const days = [1, 2, 3, 4, 5];
     for (const dayOfWeek of days) {
-      await setDoc(
-        doc(db, "users", cred.user.uid, "availability", `day-${dayOfWeek}`),
-        {
+      await fetch("/api/meetings/availability", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${createData.idToken}`,
+        },
+        body: JSON.stringify({
           id: `day-${dayOfWeek}`,
           dayOfWeek,
           startTime: "09:00",
           endTime: "17:00",
           enabled: true,
-        }
-      );
+        }),
+      });
     }
-    // Weekend disabled
     for (const dayOfWeek of [0, 6]) {
-      await setDoc(
-        doc(db, "users", cred.user.uid, "availability", `day-${dayOfWeek}`),
-        {
+      await fetch("/api/meetings/availability", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${createData.idToken}`,
+        },
+        body: JSON.stringify({
           id: `day-${dayOfWeek}`,
           dayOfWeek,
           startTime: "09:00",
           endTime: "17:00",
           enabled: false,
-        }
-      );
+        }),
+      });
     }
 
     // Create default meeting type
-    await setDoc(
-      doc(db, "users", cred.user.uid, "eventTypes", "default-30"),
-      {
+    await fetch("/api/meetings/event-types", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${createData.idToken}`,
+      },
+      body: JSON.stringify({
         id: "default-30",
         name: "30 Minute Meeting",
         slug: "30min",
@@ -148,41 +295,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         bufferBefore: 0,
         bufferAfter: 15,
         color: "#E39C43",
-        location: "google_meet" as const,
-        maxBookingsPerDay: undefined,
+        location: "google_meet",
         active: true,
         createdAt: now,
-      }
-    );
+      }),
+    });
+
+    // Reserve username
+    await fetch("/api/meetings/username", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${createData.idToken}`,
+      },
+      body: JSON.stringify({ slug: username.toLowerCase() }),
+    });
 
     setProfile(userProfile);
   }
 
-  // Sign in
-  async function signIn(email: string, password: string) {
-    const cred = await signInWithEmailAndPassword(auth, email, password);
-    const p = await fetchProfile(cred.user.uid);
-    setProfile(p);
-  }
-
   // Sign out
   async function signOut() {
-    await firebaseSignOut(auth);
+    clearTokens();
     setUser(null);
     setProfile(null);
   }
 
   // Refresh profile
   async function refreshProfile() {
-    if (user) {
-      const p = await fetchProfile(user.uid);
-      setProfile(p);
-    }
+    const token = getSavedToken();
+    if (!token) return;
+    const p = await fetchProfile(token);
+    setProfile(p);
   }
 
   return (
     <AuthContext.Provider
-      value={{ user, profile, loading, signUp, signIn, signOut, refreshProfile }}
+      value={{ user, profile, loading, signUp, signIn, signOut, refreshProfile, getToken }}
     >
       {children}
     </AuthContext.Provider>

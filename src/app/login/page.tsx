@@ -4,8 +4,6 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
-import { sendPasswordResetEmail } from "firebase/auth";
-import { auth } from "@/lib/firebase";
 import { getRecaptchaToken, loadRecaptcha } from "@/lib/recaptcha";
 import { Loader2, Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
@@ -131,7 +129,11 @@ export default function LoginPage() {
                 if (!email) { setError("Enter your email to reset password."); return; }
                 setResetting(true);
                 try {
-                  await sendPasswordResetEmail(auth, email);
+                  await fetch("/api/auth?path=user", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ email, action: "forgot_password" }),
+                  });
                   setResetSent(true);
                   setError("");
                 } catch {

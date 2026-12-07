@@ -1,13 +1,11 @@
-import { auth } from "@/lib/firebase";
-
 // Route through Next.js API proxies to avoid CORS
 const BRAND_API = "/api/brand";
 const GUEST_API = "/api/guest";
 
-async function getToken(): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error("Not authenticated");
-  return user.getIdToken();
+function getToken(): string {
+  const token = typeof window !== "undefined" ? localStorage.getItem("slotit-token") : null;
+  if (!token) throw new Error("Not authenticated");
+  return token;
 }
 
 export interface BrandData {

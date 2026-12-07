@@ -2,8 +2,6 @@
 
 import { use, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { doc, getDoc, updateDoc, Timestamp } from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
 import { format } from "date-fns";
 import { Calendar, Clock, MapPin, User, AlertTriangle, Loader2 } from "lucide-react";
 
@@ -19,14 +17,16 @@ interface BookingData {
   guestName: string;
   guestEmail: string;
   hostUid: string;
-  startTime: { toDate: () => Date } | Date;
-  endTime: { toDate: () => Date } | Date;
+  startTime: string;
+  endTime: string;
   status: string;
   meetLink?: string;
   notes?: string;
   cancelToken?: string;
   eventTypeId?: string;
   cancelledAt?: unknown;
+  hostName?: string;
+  eventTypeName?: string;
 }
 
 export default function BookingManageClient({
@@ -51,39 +51,24 @@ export default function BookingManageClient({
   useEffect(() => {
     (async () => {
       try {
-        const snap = await getDoc(doc(db, "bookings", id));
-        if (!snap.exists()) {
-          setError("Booking not found");
+        // Fetch booking via public API
+        const res = await fetch(`/api/meetings/bookings?bookingId=${id}&cancelToken=${token}`);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setError(errData.error || "Booking not found");
           return;
         }
-        const data = snap.data() as BookingData;
+        const data = await res.json();
+        const b = data.booking as BookingData;
 
-        // Verify token
-        if (!token || data.cancelToken !== token) {
-          setError("Invalid or expired link");
-          return;
-        }
-
-        setBooking(data);
-        if (data.status === "cancelled") setCancelled(true);
-
-        // Fetch host name
-        const hostSnap = await getDoc(doc(db, "users", data.hostUid));
-        if (hostSnap.exists()) {
-          setHostName(hostSnap.data().displayName || "Host");
-        }
-
-        // Fetch event type name
-        if (data.eventTypeId) {
-          const etSnap = await getDoc(
-            doc(db, "users", data.hostUid, "eventTypes", data.eventTypeId),
-          );
-          if (etSnap.exists()) {
-            const name = (etSnap.data().name || etSnap.data().title || "Meeting")
-              .replace(/^\d+[\s-]*(minute|min(ute)?s?)[\s-]*/i, "")
-              .trim();
-            setEventName(name || "Meeting");
-          }
+        setBooking(b);
+        if (b.status === "cancelled") setCancelled(true);
+        setHostName(b.hostName || "Host");
+        if (b.eventTypeName) {
+          const name = (b.eventTypeName || "Meeting")
+            .replace(/^\d+[\s-]*(minute|min(ute)?s?)[\s-]*/i, "")
+            .trim();
+          setEventName(name || "Meeting");
         }
       } catch (e) {
         console.error(e);
@@ -98,13 +83,19 @@ export default function BookingManageClient({
     if (!booking || !token) return;
     setCancelling(true);
     try {
-      // Cancel in Firestore
-      await updateDoc(doc(db, "bookings", id), {
-        status: "cancelled",
-        cancelledAt: Timestamp.now(),
+      // Cancel via API
+      const res = await fetch("/api/meetings/bookings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: id,
+          cancelToken: token,
+          status: "cancelled",
+        }),
       });
+      if (!res.ok) throw new Error("Cancel failed");
 
-      // Cancel calendar event + notify host via API
+      // Also notify calendar event cancellation
       await fetch("/api/bookings/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -144,14 +135,8 @@ export default function BookingManageClient({
 
   if (!booking) return null;
 
-  const start =
-    "toDate" in booking.startTime
-      ? (booking.startTime as { toDate: () => Date }).toDate()
-      : new Date(booking.startTime as unknown as string);
-  const end =
-    "toDate" in booking.endTime
-      ? (booking.endTime as { toDate: () => Date }).toDate()
-      : new Date(booking.endTime as unknown as string);
+  const start = new Date(booking.startTime);
+  const end = new Date(booking.endTime);
   const durationMin = Math.round((end.getTime() - start.getTime()) / 60000);
 
   return (

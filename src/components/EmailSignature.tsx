@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { doc, getDoc, setDoc } from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
+
 import { fetchBrandData, fetchUserBlogs } from "@/lib/api/brand";
 import {
   Copy,
@@ -48,45 +47,39 @@ interface CachedBrands {
 }
 
 // ---------------------------------------------------------------------------
-// Firestore helpers
+// LocalStorage helpers (replaces Firestore cache)
 // ---------------------------------------------------------------------------
 
-function sigDocRef(uid: string, brandSlug: string) {
-  return doc(db, "users", uid, "signatures", brandSlug);
-}
-
-function brandsDocRef(uid: string) {
-  return doc(db, "users", uid, "signatures", "__brands__");
-}
-
-async function loadSignature(
+function loadSignature(
   uid: string,
   brandSlug: string,
-): Promise<SignatureProfile | null> {
-  const snap = await getDoc(sigDocRef(uid, brandSlug));
-  if (!snap.exists()) return null;
-  return snap.data() as SignatureProfile;
+): SignatureProfile | null {
+  try {
+    const raw = localStorage.getItem(`sig:${uid}:${brandSlug}`);
+    return raw ? (JSON.parse(raw) as SignatureProfile) : null;
+  } catch { return null; }
 }
 
-async function saveSignature(
+function saveSignature(
   uid: string,
   brandSlug: string,
   profile: SignatureProfile,
-): Promise<void> {
-  await setDoc(sigDocRef(uid, brandSlug), profile, { merge: true });
+): void {
+  localStorage.setItem(`sig:${uid}:${brandSlug}`, JSON.stringify(profile));
 }
 
-async function loadCachedBrands(uid: string): Promise<CachedBrands | null> {
-  const snap = await getDoc(brandsDocRef(uid));
-  if (!snap.exists()) return null;
-  return snap.data() as CachedBrands;
+function loadCachedBrands(uid: string): CachedBrands | null {
+  try {
+    const raw = localStorage.getItem(`sig:${uid}:__brands__`);
+    return raw ? (JSON.parse(raw) as CachedBrands) : null;
+  } catch { return null; }
 }
 
-async function saveCachedBrands(
+function saveCachedBrands(
   uid: string,
   data: CachedBrands,
-): Promise<void> {
-  await setDoc(brandsDocRef(uid), data);
+): void {
+  localStorage.setItem(`sig:${uid}:__brands__`, JSON.stringify(data));
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,3 @@
-import { auth } from "@/lib/firebase";
-
 const CRM_DIRECT = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
 export class ApiError extends Error {
@@ -34,9 +32,8 @@ function stripUndefined(value: unknown): unknown {
 }
 
 async function getToken(): Promise<string | null> {
-  const user = auth.currentUser;
-  if (!user) return null;
-  return user.getIdToken();
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("slotit-token");
 }
 
 /**
@@ -111,19 +108,33 @@ export async function apiClient<T>(
   if (!res.ok) {
     // Retry once on 401 (token may have expired)
     if (res.status === 401 && !skipAuth) {
-      const freshToken = await auth.currentUser?.getIdToken(true);
-      if (freshToken) {
-        headers["Authorization"] = `Bearer ${freshToken}`;
-        const retry = await fetch(url.toString(), {
-          ...fetchOptions,
-          headers,
-          body: serializedBody,
-        });
-        if (retry.ok) {
-          const ct = retry.headers.get("content-type") || "";
-          if (ct.includes("json")) return retry.json() as Promise<T>;
-          return retry.text() as unknown as T;
-        }
+      const refreshToken = typeof window !== "undefined" ? localStorage.getItem("slotit-refreshToken") : null;
+      if (refreshToken) {
+        try {
+          const refreshRes = await fetch("/api/auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: "user", refreshToken, action: "refresh_Token" }),
+          });
+          if (refreshRes.ok) {
+            const refreshData = await refreshRes.json();
+            if (refreshData.id_token) {
+              localStorage.setItem("slotit-token", refreshData.id_token);
+              if (refreshData.refresh_token) localStorage.setItem("slotit-refreshToken", refreshData.refresh_token);
+              headers["Authorization"] = `Bearer ${refreshData.id_token}`;
+              const retry = await fetch(url.toString(), {
+                ...fetchOptions,
+                headers,
+                body: serializedBody,
+              });
+              if (retry.ok) {
+                const ct = retry.headers.get("content-type") || "";
+                if (ct.includes("json")) return retry.json() as Promise<T>;
+                return retry.text() as unknown as T;
+              }
+            }
+          }
+        } catch { /* ignore refresh errors */ }
       }
     }
 

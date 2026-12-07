@@ -21,15 +21,6 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Image from "next/image";
-import {
-  collection,
-  getDocs,
-  query,
-  where,
-  orderBy,
-  Timestamp,
-} from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
 import type { Booking } from "@/lib/types";
 import {
   getGoogleCalendarAuthUrl,
@@ -62,7 +53,7 @@ function calendarKeyOf(event: CalendarEvent): string {
 }
 
 export default function CalendarPage() {
-  const { profile } = useAuth();
+  const { profile, getToken } = useAuth();
   const queryClient = useQueryClient();
   const [date, setDate] = useState(() => new Date());
   const [view, setView] = useState<View>(Views.MONTH);
@@ -89,7 +80,7 @@ export default function CalendarPage() {
       ? [profile.brandId]
       : [];
 
-  // 1) Fetch SlotIt bookings from Firestore
+  // 1) Fetch SlotIt bookings via API
   const { data: firestoreBookings = [] } = useQuery({
     queryKey: [
       "bookings",
@@ -101,17 +92,23 @@ export default function CalendarPage() {
     enabled: !!profile?.uid,
     retry: false,
     queryFn: async () => {
+      const token = getToken();
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
-      const q = query(
-        collection(db, "bookings"),
-        where("hostUid", "==", profile!.uid),
-        where("startTime", ">=", Timestamp.fromDate(from)),
-        where("startTime", "<=", Timestamp.fromDate(to)),
-        orderBy("startTime", "asc"),
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
+      const params = new URLSearchParams({
+        from: from.toISOString(),
+        to: to.toISOString(),
+      });
+      const res = await fetch(`/api/meetings/bookings?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to fetch bookings");
+      const data = await res.json();
+      return (data.bookings || []).map((b: Record<string, unknown>) => ({
+        ...b,
+        startTime: { toDate: () => new Date(b.startTime as string) },
+        endTime: { toDate: () => new Date(b.endTime as string) },
+      })) as Booking[];
     },
   });
 

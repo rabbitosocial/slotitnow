@@ -3,8 +3,6 @@
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { doc, getDoc } from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
 import { useAuth } from "@/contexts/AuthContext";
 import { getRecaptchaToken, loadRecaptcha } from "@/lib/recaptcha";
 import { Loader2, Eye, EyeOff } from "lucide-react";
@@ -36,7 +34,7 @@ export default function SignupPage() {
     loadRecaptcha().catch(() => {});
   }, []);
 
-  // Check username availability (debounced)
+  // Check username availability (debounced) via meetings API
   useEffect(() => {
     if (username.length < 3) {
       setUsernameStatus("idle");
@@ -49,9 +47,9 @@ export default function SignupPage() {
     setUsernameStatus("checking");
     const timer = setTimeout(async () => {
       try {
-        // Check if username is taken by querying a reserved usernames doc or searching users
-        const snap = await getDoc(doc(db, "usernames", slug));
-        setUsernameStatus(snap.exists() ? "taken" : "available");
+        const res = await fetch(`/api/meetings/username?slug=${slug}`);
+        const data = await res.json();
+        setUsernameStatus(data.available ? "available" : "taken");
       } catch {
         setUsernameStatus("idle");
       }
@@ -95,23 +93,15 @@ export default function SignupPage() {
       const displayName = `${firstName.trim()} ${lastName.trim()}`;
       await signUp(email, password, displayName, slug, firstName.trim(), lastName.trim());
 
-      // Reserve the username
-      const { setDoc: setDocFn } = await import("firebase/firestore");
-      await setDocFn(doc(db, "usernames", slug), {
-        uid: (await import("@/lib/firebase")).auth.currentUser?.uid,
-      });
-
       router.push("/overview");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "";
-      if (msg.includes("email-already-in-use")) {
+      if (msg.includes("EMAIL_EXISTS") || msg.includes("email-already-in-use")) {
         setError("An account with this email already exists.");
-      } else if (msg.includes("weak-password")) {
+      } else if (msg.includes("WEAK_PASSWORD") || msg.includes("weak-password")) {
         setError("Password is too weak. Please choose a stronger one.");
-      } else if (msg.includes("too-many-requests")) {
+      } else if (msg.includes("TOO_MANY_ATTEMPTS") || msg.includes("too-many-requests")) {
         setError("Too many attempts. Please try again later.");
-      } else if (msg.includes("network-request-failed")) {
-        setError("Network error. Please check your connection and try again.");
       } else {
         setError("Unable to create account. Please try again.");
       }

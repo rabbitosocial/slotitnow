@@ -205,11 +205,9 @@ export async function setCalendarMapping(
 }
 
 /** Build auth headers for direct SlotIt API calls (not CRM). */
-async function authHeaders(): Promise<Record<string, string>> {
-  const { auth } = await import("@/lib/firebase");
-  const user = auth.currentUser;
-  if (!user) return {};
-  const token = await user.getIdToken();
+function authHeaders(): Record<string, string> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("slotit-token") : null;
+  if (!token) return {};
   return { Authorization: `Bearer ${token}` };
 }
 

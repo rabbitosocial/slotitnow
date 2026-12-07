@@ -3,17 +3,6 @@
 import { Suspense, useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  getDoc,
-  doc,
-  setDoc,
-  Timestamp,
-} from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
 import type { UserProfile, EventType, AvailabilityRule, Booking } from "@/lib/types";
 import {
   format,
@@ -29,6 +18,12 @@ import {
 } from "date-fns";
 import { Loader2, ChevronLeft, ChevronRight, Check, Globe, Calendar, Video } from "lucide-react";
 import { nanoid } from "nanoid";
+
+/** Helper: wrap ISO date strings as Booking-compatible objects with toDate() */
+function wrapTimestamp(val: string | { toDate: () => Date }): { toDate: () => Date } {
+  if (typeof val === "string") return { toDate: () => new Date(val) };
+  return val;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Brand tokens                                                       */
@@ -236,16 +231,14 @@ function Inner() {
     (async () => {
       try {
         const slug = username.toLowerCase();
-        let snap = await getDocs(query(collection(db, "users"), where("username", "==", slug)));
-        let mb: string | null = null;
-        if (snap.empty) { snap = await getDocs(query(collection(db, "users"), where("brands", "array-contains", slug))); if (!snap.empty) mb = slug; }
-        if (snap.empty) { snap = await getDocs(query(collection(db, "users"), where("brandId", "==", slug))); if (!snap.empty) mb = slug; }
-        if (snap.empty) { setNotFound(true); setLoading(false); return; }
+        // Fetch all public data via single API call
+        const pubRes = await fetch(`/api/meetings/public?slug=${encodeURIComponent(slug)}`);
+        if (!pubRes.ok) { setNotFound(true); setLoading(false); return; }
+        const pubData = await pubRes.json();
 
-        const d = snap.docs[0].data();
-        const profile = { ...d, uid: snap.docs[0].id } as UserProfile;
+        const profile = pubData.profile as UserProfile;
         setHost(profile);
-        const resolvedBrandId = mb || profile.brandId || null;
+        const resolvedBrandId = pubData.brandId || profile.brandId || null;
         setBrandId(resolvedBrandId);
 
         // Fetch brand branding (logo, colors, name) for the resolved brand
@@ -266,25 +259,25 @@ function Inner() {
             .catch(() => {}); // non-critical
         }
 
-        const etSnap = await getDocs(collection(db, "users", profile.uid, "eventTypes"));
-        const ets = etSnap.docs.map((x) => {
-          const r = x.data() as Record<string,unknown>;
-          return { ...r, id: r.id || x.id, name: r.name || r.title || "", active: r.active ?? r.isActive ?? false,
-            bufferBefore: (r.bufferBefore as number) || 0, bufferAfter: (r.bufferAfter as number) || 0,
-            location: r.location || "google_meet" } as EventType;
-        }).filter((e) => e.active);
+        const ets = (pubData.eventTypes || []).map((r: Record<string, unknown>) => ({
+          ...r, id: r.id, name: r.name || r.title || "", active: r.active ?? r.isActive ?? false,
+          bufferBefore: (r.bufferBefore as number) || 0, bufferAfter: (r.bufferAfter as number) || 0,
+          location: r.location || "google_meet",
+        } as EventType)).filter((e: EventType) => e.active);
         setEventTypes(ets);
 
-        const avSnap = await getDocs(collection(db, "users", profile.uid, "availability"));
-        const rules = avSnap.docs.map((x) => x.data() as AvailabilityRule).sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+        const rules = (pubData.availability || []).sort((a: AvailabilityRule, b: AvailabilityRule) => a.dayOfWeek - b.dayOfWeek) as AvailabilityRule[];
         setAvail(rules);
 
-        const bkSnap = await getDocs(query(collection(db, "bookings"), where("hostUid", "==", profile.uid)));
-        const bks = bkSnap.docs.map((x) => ({ id: x.id, ...x.data() }) as Booking);
+        const bks = (pubData.bookings || []).map((b: Record<string, unknown>) => ({
+          ...b,
+          startTime: wrapTimestamp(b.startTime as string),
+          endTime: wrapTimestamp(b.endTime as string),
+        })) as Booking[];
         setBookings(bks);
 
         // Fetch Google Calendar busy times so we block occupied slots
-        const resolvedBrand = mb || profile.brandId || null;
+        const resolvedBrand = profile.brandId || null;
         let calBusy: BusyInterval[] = [];
         if (resolvedBrand) {
           try {
@@ -305,18 +298,18 @@ function Inner() {
         }
 
         // Default duration
-        const durations = [...new Set(ets.map((e) => e.duration))].sort((a, b) => a - b);
+        const durations = ([...new Set(ets.map((e: EventType) => e.duration))] as number[]).sort((a, b) => a - b);
         const defDur = durations.length > 0 ? durations[Math.floor(durations.length / 2)] : null;
 
         // Check URL params
         const pDate = sp.get("date");
         const pTime = sp.get("time");
         const pLen = sp.get("len");
-        if (pLen) { const n = parseInt(pLen); if (durations.includes(n)) { setSelDuration(n); } else { setSelDuration(defDur); } }
-        else { setSelDuration(defDur); }
+        if (pLen) { const n = parseInt(pLen); if (durations.includes(n)) { setSelDuration(n as number | null); } else { setSelDuration(defDur as number | null); } }
+        else { setSelDuration(defDur as number | null); }
 
         const activeDur = pLen ? parseInt(pLen) : defDur;
-        const activeEt = ets.find((e) => e.duration === activeDur) || null;
+        const activeEt = ets.find((e: EventType) => e.duration === activeDur) || null;
 
         // Find first available day
         const today = startOfDay(new Date());
@@ -530,8 +523,13 @@ function Inner() {
       } else {
         if (!selSlot) return;
         // Re-check slot freshness
-        const freshBookings = await getDocs(query(collection(db, "bookings"), where("hostUid", "==", host.uid)));
-        const fresh = freshBookings.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
+        const freshRes = await fetch(`/api/meetings/public?slug=${encodeURIComponent(username)}`);
+        const freshData = freshRes.ok ? await freshRes.json() : { bookings: [] };
+        const fresh = (freshData.bookings || []).map((b: Record<string, unknown>) => ({
+          ...b,
+          startTime: wrapTimestamp(b.startTime as string),
+          endTime: wrapTimestamp(b.endTime as string),
+        })) as Booking[];
         const conflict = fresh.some((b) => {
           if (b.status === "cancelled") return false;
           return isBefore(selSlot.start, b.endTime.toDate()) && isAfter(selSlot.end, b.startTime.toDate());
@@ -548,13 +546,17 @@ function Inner() {
       }
 
       const id = nanoid(16);
-      await setDoc(doc(db, "bookings", id), {
-        id, hostUid: host.uid, brandId: brandId || host.brandId || null,
-        eventTypeId: et.id, guestName: gName.trim(), guestEmail: gEmail.trim(),
-        guestTimezone: tz, startTime: Timestamp.fromDate(start), endTime: Timestamp.fromDate(end),
-        status: "confirmed", cancelToken: nanoid(32), ...(gNote.trim() ? { notes: gNote.trim() } : {}),
-        createdAt: Timestamp.now(),
+      const bookingRes = await fetch("/api/meetings/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id, hostUid: host.uid, brandId: brandId || host.brandId || null,
+          eventTypeId: et.id, guestName: gName.trim(), guestEmail: gEmail.trim(),
+          guestTimezone: tz, startTime: start.toISOString(), endTime: end.toISOString(),
+          status: "confirmed", cancelToken: nanoid(32), ...(gNote.trim() ? { notes: gNote.trim() } : {}),
+        }),
       });
+      if (!bookingRes.ok) throw new Error("Booking failed");
 
       setStep("booked");
       window.history.pushState({}, "", `/${username}?booked=1`);

@@ -3,16 +3,6 @@
 import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  collection,
-  query,
-  getDocs,
-  doc,
-  setDoc,
-  deleteDoc,
-  Timestamp,
-} from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
 import { nanoid } from "nanoid";
 import {
   Plus,
@@ -34,7 +24,7 @@ const COLORS = [
 const DURATIONS = [15, 30, 45, 60, 90, 120];
 
 export default function EventTypesPage() {
-  const { profile } = useAuth();
+  const { profile, getToken } = useAuth();
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -52,32 +42,42 @@ export default function EventTypesPage() {
     queryKey: ["eventTypes", profile?.uid],
     enabled: !!profile?.uid,
     queryFn: async () => {
-      const q = query(collection(db, "users", profile!.uid, "eventTypes"));
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => d.data() as EventType);
+      const token = getToken();
+      const res = await fetch("/api/meetings/event-types", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to fetch event types");
+      const data = await res.json();
+      return data.eventTypes as EventType[];
     },
   });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      if (!profile) return;
+      const token = getToken();
       const id = editingId || nanoid(10);
       const eventSlug = slug || name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      await setDoc(doc(db, "users", profile.uid, "eventTypes", id), {
-        id,
-        name,
-        slug: eventSlug,
-        description,
-        duration,
-        bufferBefore: 0,
-        bufferAfter,
-        color,
-        location,
-        active: true,
-        createdAt: editingId
-          ? eventTypes.find((e) => e.id === editingId)?.createdAt || Timestamp.now()
-          : Timestamp.now(),
+      const method = editingId ? "PUT" : "POST";
+      const res = await fetch("/api/meetings/event-types", {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          id,
+          name,
+          slug: eventSlug,
+          description,
+          duration,
+          bufferBefore: 0,
+          bufferAfter,
+          color,
+          location,
+          active: true,
+        }),
       });
+      if (!res.ok) throw new Error("Failed to save event type");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["eventTypes"] });
@@ -89,8 +89,12 @@ export default function EventTypesPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      if (!profile) return;
-      await deleteDoc(doc(db, "users", profile.uid, "eventTypes", id));
+      const token = getToken();
+      const res = await fetch(`/api/meetings/event-types?id=${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to delete event type");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["eventTypes"] });

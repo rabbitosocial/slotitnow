@@ -3,15 +3,6 @@
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery } from "@tanstack/react-query";
 import {
-  collection,
-  query,
-  where,
-  orderBy,
-  getDocs,
-  Timestamp,
-} from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
-import {
   Calendar,
   Clock,
   Sparkles,
@@ -400,7 +391,7 @@ function EventRow({
 // ---------------------------------------------------------------------------
 
 export default function DashboardPage() {
-  const { profile } = useAuth();
+  const { profile, getToken } = useAuth();
   const [now, setNow] = useState(() => new Date());
   const [showAll, setShowAll] = useState(false);
 
@@ -424,21 +415,26 @@ export default function DashboardPage() {
   // Data queries
   // ---------------------------------------------------------------------------
 
-  // SlotIt bookings
+  // SlotIt bookings via API
   const { data: upcomingBookings = [] } = useQuery({
     queryKey: ["bookings", "upcoming", profile?.uid],
     enabled: !!profile?.uid,
     queryFn: async () => {
-      const nowTs = Timestamp.now();
-      const q = query(
-        collection(db, "bookings"),
-        where("hostUid", "==", profile!.uid),
-        where("status", "==", "confirmed"),
-        where("startTime", ">=", nowTs),
-        orderBy("startTime", "asc"),
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
+      const token = getToken();
+      const params = new URLSearchParams({
+        from: new Date().toISOString(),
+        status: "confirmed",
+      });
+      const res = await fetch(`/api/meetings/bookings?${params}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to fetch bookings");
+      const data = await res.json();
+      return (data.bookings || []).map((b: Record<string, unknown>) => ({
+        ...b,
+        startTime: { toDate: () => new Date(b.startTime as string) },
+        endTime: { toDate: () => new Date(b.endTime as string) },
+      })) as Booking[];
     },
   });
 
@@ -470,17 +466,18 @@ export default function DashboardPage() {
     },
   });
 
-  // Event types (for count card)
+  // Event types (for count card) via API
   const { data: eventTypes = [] } = useQuery({
     queryKey: ["eventTypes", profile?.uid],
     enabled: !!profile?.uid,
     queryFn: async () => {
-      const q = query(
-        collection(db, "users", profile!.uid, "eventTypes"),
-        where("active", "==", true),
-      );
-      const snap = await getDocs(q);
-      return snap.docs.map((d) => d.data() as EventType);
+      const token = getToken();
+      const res = await fetch("/api/meetings/event-types", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to fetch event types");
+      const data = await res.json();
+      return (data.eventTypes as EventType[]).filter((et) => et.active);
     },
   });
 

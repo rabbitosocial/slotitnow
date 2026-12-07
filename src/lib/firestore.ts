@@ -1,6 +1,2 @@
-import { getFirestore } from "firebase/firestore/lite";
-import { app } from "./firebase";
-
-const db = getFirestore(app);
-
-export { db };
+// Firestore client SDK removed — all Firestore access goes through API routes using firebase-admin.
+// This file is intentionally empty to prevent stale imports from breaking builds.

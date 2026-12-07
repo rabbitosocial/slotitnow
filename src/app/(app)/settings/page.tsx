@@ -4,22 +4,6 @@ import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
 import {
-  doc,
-  updateDoc,
-  Timestamp,
-  collection,
-  getDocs,
-} from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
-import {
-  getStorage,
-  ref,
-  uploadBytes,
-  getDownloadURL,
-  deleteObject,
-} from "firebase/storage";
-import { app } from "@/lib/firebase";
-import {
   Loader2,
   Copy,
   ExternalLink,
@@ -34,8 +18,6 @@ import { toast } from "sonner";
 import Image from "next/image";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AvailabilityRule, EventType } from "@/lib/types";
-
-const storage = getStorage(app);
 
 const TIMEZONES = [
   "America/Toronto",
@@ -139,7 +121,7 @@ function Toggle({
 }
 
 export default function SettingsPage() {
-  const { profile, refreshProfile } = useAuth();
+  const { profile, refreshProfile, getToken } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
@@ -171,11 +153,15 @@ export default function SettingsPage() {
     queryKey: ["availability", profile?.uid],
     enabled: !!profile?.uid,
     queryFn: async () => {
-      const snap = await getDocs(
-        collection(db, "users", profile!.uid, "availability")
+      const token = getToken();
+      const res = await fetch("/api/meetings/availability", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to fetch availability");
+      const data = await res.json();
+      return (data.availability as AvailabilityRule[]).sort(
+        (a, b) => a.dayOfWeek - b.dayOfWeek
       );
-      const items = snap.docs.map((d) => d.data() as AvailabilityRule);
-      return items.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
     },
   });
 
@@ -184,10 +170,13 @@ export default function SettingsPage() {
     queryKey: ["eventTypes", profile?.uid],
     enabled: !!profile?.uid,
     queryFn: async () => {
-      const snap = await getDocs(
-        collection(db, "users", profile!.uid, "eventTypes")
-      );
-      return snap.docs.map((d) => d.data() as EventType);
+      const token = getToken();
+      const res = await fetch("/api/meetings/event-types", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to fetch event types");
+      const data = await res.json();
+      return data.eventTypes as EventType[];
     },
   });
 
@@ -206,10 +195,16 @@ export default function SettingsPage() {
       value: string | boolean;
     }) => {
       if (!profile) return;
-      await updateDoc(
-        doc(db, "users", profile.uid, "availability", ruleId),
-        { [field]: value }
-      );
+      const token = getToken();
+      const res = await fetch("/api/meetings/availability", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id: ruleId, [field]: value }),
+      });
+      if (!res.ok) throw new Error("Failed to update availability");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["availability"] });
@@ -233,15 +228,15 @@ export default function SettingsPage() {
 
     setUploadingAvatar(true);
     try {
-      const ext = file.name.split(".").pop() || "jpg";
-      const storageRef = ref(storage, `avatars/${profile.uid}.${ext}`);
-      await uploadBytes(storageRef, file);
-      const downloadURL = await getDownloadURL(storageRef);
-
-      await updateDoc(doc(db, "users", profile.uid), {
-        avatarUrl: downloadURL,
-        updatedAt: Timestamp.now(),
+      const token = getToken();
+      const formData = new FormData();
+      formData.append("file", file);
+      const uploadRes = await fetch("/api/meetings/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
       });
+      if (!uploadRes.ok) throw new Error("Upload failed");
       await refreshProfile();
       toast.success("Photo updated");
     } catch {
@@ -255,21 +250,12 @@ export default function SettingsPage() {
   async function handleRemoveAvatar() {
     if (!profile?.avatarUrl) return;
     try {
-      const url = new URL(profile.avatarUrl);
-      const path = decodeURIComponent(
-        url.pathname.split("/o/")[1]?.split("?")[0] || ""
-      );
-      if (path) {
-        try {
-          await deleteObject(ref(storage, path));
-        } catch {
-          /* ignore */
-        }
-      }
-      await updateDoc(doc(db, "users", profile.uid), {
-        avatarUrl: null,
-        updatedAt: Timestamp.now(),
+      const token = getToken();
+      const res = await fetch("/api/meetings/upload", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
       });
+      if (!res.ok) throw new Error("Delete failed");
       await refreshProfile();
       toast.success("Photo removed");
     } catch {
@@ -281,12 +267,20 @@ export default function SettingsPage() {
     if (!profile) return;
     setSaving(true);
     try {
-      await updateDoc(doc(db, "users", profile.uid), {
-        displayName,
-        bio: bio.trim() || null,
-        timezone,
-        updatedAt: Timestamp.now(),
+      const token = getToken();
+      const res = await fetch("/api/meetings/profile", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          displayName,
+          bio: bio.trim() || null,
+          timezone,
+        }),
       });
+      if (!res.ok) throw new Error("Failed to save");
       await refreshProfile();
       toast.success("Settings saved");
     } catch {

@@ -2,8 +2,6 @@
 
 import { useAuth } from "@/contexts/AuthContext";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { collection, getDocs, doc, updateDoc } from "firebase/firestore/lite";
-import { db } from "@/lib/firestore";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { AvailabilityRule } from "@/lib/types";
@@ -35,18 +33,22 @@ function formatTime12(t: string) {
 }
 
 export default function AvailabilityPage() {
-  const { profile } = useAuth();
+  const { profile, getToken } = useAuth();
   const queryClient = useQueryClient();
 
   const { data: rules = [], isLoading } = useQuery({
     queryKey: ["availability", profile?.uid],
     enabled: !!profile?.uid,
     queryFn: async () => {
-      const snap = await getDocs(
-        collection(db, "users", profile!.uid, "availability")
+      const token = getToken();
+      const res = await fetch("/api/meetings/availability", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error("Failed to fetch availability");
+      const data = await res.json();
+      return (data.availability as AvailabilityRule[]).sort(
+        (a, b) => a.dayOfWeek - b.dayOfWeek
       );
-      const items = snap.docs.map((d) => d.data() as AvailabilityRule);
-      return items.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
     },
   });
 
@@ -60,11 +62,16 @@ export default function AvailabilityPage() {
       field: string;
       value: string | boolean;
     }) => {
-      if (!profile) return;
-      await updateDoc(
-        doc(db, "users", profile.uid, "availability", ruleId),
-        { [field]: value }
-      );
+      const token = getToken();
+      const res = await fetch("/api/meetings/availability", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id: ruleId, [field]: value }),
+      });
+      if (!res.ok) throw new Error("Failed to update availability");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["availability"] });

@@ -1,4 +1,9 @@
-import type { Timestamp } from "firebase/firestore/lite";
+/** Local Timestamp type replacing firebase/firestore/lite Timestamp */
+export interface Timestamp {
+  toDate(): Date;
+  seconds: number;
+  nanoseconds: number;
+}
 
 export interface UserProfile {
   uid: string;
