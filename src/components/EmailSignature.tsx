@@ -233,8 +233,26 @@ export default function EmailSignature() {
         // Auto-select first blog or the one matching brandId
         const primary = data.find((b) => b.slug === profile?.brandId) || data[0];
         if (primary) setSelectedSlug(primary.slug);
+        else if (profile?.brandId) setSelectedSlug(profile.brandId);
       } catch (err) {
         console.error("Failed to fetch blogs:", err);
+        // Fallback: use brand IDs from profile directly
+        if (!cancelled) {
+          const brandIds = profile?.brands?.length
+            ? profile.brands
+            : profile?.brandId
+              ? [profile.brandId]
+              : [];
+          if (brandIds.length > 0) {
+            const fallbackBlogs: UserBlog[] = brandIds.map((id) => ({
+              id,
+              slug: id,
+              displayName: id,
+            }));
+            setBlogs(fallbackBlogs);
+            setSelectedSlug(brandIds[0]);
+          }
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -242,7 +260,7 @@ export default function EmailSignature() {
     return () => {
       cancelled = true;
     };
-  }, [user, profile?.brandId]);
+  }, [user, profile?.brandId, profile?.brands]);
 
   // Fetch brand data when selection changes
   useEffect(() => {

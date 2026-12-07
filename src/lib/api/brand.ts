@@ -1,7 +1,8 @@
 import { auth } from "@/lib/firebase";
 
-const BRAND_API = "https://brand-687531867017.northamerica-northeast1.run.app";
-const GUEST_API = "https://guest-awlhauklia-uc.a.run.app";
+// Route through Next.js API proxies to avoid CORS
+const BRAND_API = "/api/brand";
+const GUEST_API = "/api/guest";
 
 async function getToken(): Promise<string> {
   const user = auth.currentUser;
@@ -35,6 +36,7 @@ export async function fetchBrandData(brandId: string): Promise<BrandData> {
     headers: { Authorization: token },
   });
   if (!res.ok) {
+    console.error(`Brand API error ${res.status}`, await res.text().catch(() => ""));
     throw new Error(`Brand API error ${res.status}`);
   }
   const json = await res.json();
@@ -75,6 +77,7 @@ export async function saveBrandData(
     body: JSON.stringify(data),
   });
   if (!res.ok) {
+    console.error(`Brand API save error ${res.status}`, await res.text().catch(() => ""));
     throw new Error(`Brand API save error ${res.status}`);
   }
 }
