@@ -27,7 +27,7 @@ import {
   isAfter,
   isToday,
 } from "date-fns";
-import { Loader2, ChevronLeft, ChevronRight, Check, Globe, Calendar } from "lucide-react";
+import { Loader2, ChevronLeft, ChevronRight, Check, Globe, Calendar, Video } from "lucide-react";
 import { nanoid } from "nanoid";
 
 /* ------------------------------------------------------------------ */
@@ -211,6 +211,7 @@ function Inner() {
   const [formErr, setFormErr] = useState<string | null>(null);
   const [errField, setErrField] = useState<"name" | "email" | null>(null);
   const [slotTaken, setSlotTaken] = useState(false);
+  const [meetLink, setMeetLink] = useState<string | null>(null);
 
   /* ---------------------------------------------------------------- */
   /*  Load                                                             */
@@ -409,7 +410,7 @@ function Inner() {
   useEffect(() => {
     function onPop() {
       if (step === "details") setStep("pick");
-      else if (step === "booked") setStep("pick");
+      else if (step === "booked") { setMeetLink(null); setStep("pick"); }
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -500,6 +501,18 @@ function Inner() {
 
       setStep("booked");
       window.history.pushState({}, "", `/${username}?booked=1`);
+
+      // Fire-and-forget: create Google Calendar event + Meet link
+      fetch("/api/bookings/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId: id }),
+      })
+        .then((r) => r.json())
+        .then((res: { meetLink?: string }) => {
+          if (res.meetLink) setMeetLink(res.meetLink);
+        })
+        .catch((err) => console.warn("Calendar sync:", err));
     } catch (e) {
       console.error(e);
       setFormErr("We couldn't book that. Check your connection and try again.");
@@ -603,9 +616,37 @@ function Inner() {
               )}
               <p style={{ fontSize: 15, color: HINT, fontFamily: "Inter, sans-serif", lineHeight: 1.6 }}>
                 {isNowMode
-                  ? `${firstName} will join in about 5 minutes. The call link is in your email.`
-                  : `An invite with the video link is on its way to ${gEmail}. We’ll send a reminder before it starts.`}
+                  ? meetLink
+                    ? `${firstName} is ready. Join the call below.`
+                    : `${firstName} will join in about 5 minutes. Setting up the call…`
+                  : `An invite with the video link is on its way to ${gEmail}. We'll send a reminder before it starts.`}
               </p>
+              {/* Meet link button */}
+              {meetLink ? (
+                <a
+                  href={meetLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl font-bold transition-transform active:scale-[0.97]"
+                  style={{
+                    background: isNowMode ? GREEN : AMBER,
+                    color: "#fff",
+                    fontSize: 17,
+                    fontWeight: 800,
+                    fontFamily: "Inter, sans-serif",
+                    padding: "14px 32px",
+                    textDecoration: "none",
+                  }}
+                >
+                  <Video className="w-5 h-5" />
+                  Join the call
+                </a>
+              ) : isNowMode ? (
+                <div className="flex items-center justify-center gap-2" style={{ color: HINT, fontSize: 14, fontFamily: "Inter, sans-serif" }}>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  Creating Meet link…
+                </div>
+              ) : null}
             </div>
           </div>
           <Footer />
