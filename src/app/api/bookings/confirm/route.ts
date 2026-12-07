@@ -211,13 +211,29 @@ export async function POST(req: NextRequest) {
       manageUrl,
     };
 
-    // Search ALL user brands to find which one has Gmail connected
+    // Check for explicit brand → Gmail mapping first, then fall back
     try {
-      const gmailResult = await findConnectedGmail(hostUid, bookingBrandId);
+      const gmailMappings = host.gmailMappings as
+        | Record<string, { integrationBrandId: string; accountKey?: string }>
+        | undefined;
+      const gmailMapping = gmailMappings?.[bookingBrandId];
 
-      if (gmailResult) {
-        const { brandId: gmailBrand } = gmailResult;
+      let gmailBrand: string | null = null;
 
+      if (gmailMapping) {
+        console.log(
+          `[Gmail] Using explicit mapping for brand=${bookingBrandId}: integration=${gmailMapping.integrationBrandId}`,
+        );
+        gmailBrand = gmailMapping.integrationBrandId;
+      } else {
+        // Fall back to searching all brands for any connected Gmail
+        const gmailResult = await findConnectedGmail(hostUid, bookingBrandId);
+        if (gmailResult) {
+          gmailBrand = gmailResult.brandId;
+        }
+      }
+
+      if (gmailBrand) {
         console.log(`[Gmail] Sending emails via brand=${gmailBrand}`);
 
         // Send confirmation to guest

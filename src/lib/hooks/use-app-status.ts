@@ -15,6 +15,13 @@ export interface CalendarAccountWithBrand extends GoogleCalendarAccount {
   brandId: string;
 }
 
+/** A Gmail account annotated with the brandId it was fetched from. */
+export interface GmailAccountWithBrand {
+  brandId: string;
+  email: string;
+  accountKey?: string;
+}
+
 export interface AppStatus {
   connected: boolean;
   email?: string;
@@ -23,6 +30,8 @@ export interface AppStatus {
   brandId?: string;
   /** Calendar accounts merged across all brands, each tagged with its source brandId */
   calendarAccounts: CalendarAccountWithBrand[];
+  /** Gmail accounts merged across all brands, each tagged with its source brandId */
+  gmailAccounts: GmailAccountWithBrand[];
   /** Raw gmail data when available (first connected brand) */
   gmailStatus?: GmailStatus;
 }
@@ -90,29 +99,59 @@ export function useAppStatus(provider: "google-calendar" | "gmail"): AppStatus {
       loading,
       brandId: connectedBrandId,
       calendarAccounts: allAccounts,
+      gmailAccounts: [],
     };
   }
 
-  // Gmail
+  // Gmail — merge accounts across all brands
   const loading = gmailQueries.some((q) => q.isLoading);
+  const allGmailAccounts: GmailAccountWithBrand[] = [];
+  let gmailBrandIdFirst: string | undefined;
+  let gmailStatusFirst: GmailStatus | undefined;
+
   for (let i = 0; i < gmailQueries.length; i++) {
     const data = gmailQueries[i].data;
     if (data?.connected) {
-      return {
-        connected: true,
-        email: data.email,
-        loading,
-        brandId: brandIds[i],
-        calendarAccounts: [],
-        gmailStatus: data,
-      };
+      if (!gmailBrandIdFirst) {
+        gmailBrandIdFirst = brandIds[i];
+        gmailStatusFirst = data;
+      }
+      // If the status has multi-account data, use it
+      if (data.accounts?.length) {
+        for (const acc of data.accounts) {
+          allGmailAccounts.push({
+            brandId: brandIds[i],
+            email: acc.email,
+            accountKey: acc.accountKey,
+          });
+        }
+      } else if (data.email) {
+        // Single-account fallback
+        allGmailAccounts.push({
+          brandId: brandIds[i],
+          email: data.email,
+        });
+      }
     }
+  }
+
+  if (allGmailAccounts.length > 0) {
+    return {
+      connected: true,
+      email: allGmailAccounts[0]?.email,
+      loading,
+      brandId: gmailBrandIdFirst,
+      calendarAccounts: [],
+      gmailAccounts: allGmailAccounts,
+      gmailStatus: gmailStatusFirst,
+    };
   }
 
   return {
     connected: false,
     loading,
     calendarAccounts: [],
+    gmailAccounts: [],
     gmailStatus: gmailQueries[0]?.data,
   };
 }
@@ -154,21 +193,33 @@ export function useAllAppStatuses(): Record<string, AppStatus> {
     }
   }
 
-  // Gmail — first connected brand wins
+  // Gmail — merge accounts across all brands
   const gmailLoading = gmailQueries.some((q) => q.isLoading);
-  let gmailConnected = false;
-  let gmailEmail: string | undefined;
+  const allGmailAccts: GmailAccountWithBrand[] = [];
   let gmailBrandId: string | undefined;
   let gmailData: GmailStatus | undefined;
 
   for (let i = 0; i < gmailQueries.length; i++) {
     const data = gmailQueries[i].data;
     if (data?.connected) {
-      gmailConnected = true;
-      gmailEmail = data.email;
-      gmailBrandId = brandIds[i];
-      gmailData = data;
-      break;
+      if (!gmailBrandId) {
+        gmailBrandId = brandIds[i];
+        gmailData = data;
+      }
+      if (data.accounts?.length) {
+        for (const acc of data.accounts) {
+          allGmailAccts.push({
+            brandId: brandIds[i],
+            email: acc.email,
+            accountKey: acc.accountKey,
+          });
+        }
+      } else if (data.email) {
+        allGmailAccts.push({
+          brandId: brandIds[i],
+          email: data.email,
+        });
+      }
     }
   }
 
@@ -179,13 +230,15 @@ export function useAllAppStatuses(): Record<string, AppStatus> {
       loading: calLoading,
       brandId: calBrandId,
       calendarAccounts: allCalAccounts,
+      gmailAccounts: [],
     },
     gmail: {
-      connected: gmailConnected,
-      email: gmailEmail,
+      connected: allGmailAccts.length > 0,
+      email: allGmailAccts[0]?.email,
       loading: gmailLoading,
       brandId: gmailBrandId,
       calendarAccounts: [],
+      gmailAccounts: allGmailAccts,
       gmailStatus: gmailData,
     },
   };

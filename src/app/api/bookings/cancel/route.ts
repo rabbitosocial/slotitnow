@@ -66,14 +66,34 @@ export async function POST(req: NextRequest) {
       const hostSnap = await hostRef.get();
       if (hostSnap.exists) {
         const host = hostSnap.data()!;
-        const gmailResult = await findConnectedGmail(hostUid, booking.brandId as string);
+        const bookingBrandId = (booking.brandId || host.brandId) as string;
 
-        if (gmailResult) {
+        // Check for explicit brand → Gmail mapping first
+        const gmailMappings = host.gmailMappings as
+          | Record<string, { integrationBrandId: string; accountKey?: string }>
+          | undefined;
+        const gmailMapping = gmailMappings?.[bookingBrandId];
+
+        let gmailBrand: string | null = null;
+
+        if (gmailMapping) {
+          console.log(
+            `[Cancel Gmail] Using explicit mapping for brand=${bookingBrandId}: integration=${gmailMapping.integrationBrandId}`,
+          );
+          gmailBrand = gmailMapping.integrationBrandId;
+        } else {
+          const gmailResult = await findConnectedGmail(hostUid, bookingBrandId);
+          if (gmailResult) {
+            gmailBrand = gmailResult.brandId;
+          }
+        }
+
+        if (gmailBrand) {
           const startTime = booking.startTime.toDate() as Date;
           const { format } = await import("date-fns");
 
           await sendGmail(hostUid, {
-            brandId: gmailResult.brandId,
+            brandId: gmailBrand,
             to: host.email as string,
             subject: `Cancelled: ${booking.guestName} — ${format(startTime, "EEEE, MMMM d")}`,
             html: `<div style="font-family:-apple-system,sans-serif;max-width:560px;margin:0 auto;padding:32px 16px;">
@@ -96,6 +116,8 @@ export async function POST(req: NextRequest) {
             replyTo: booking.guestEmail as string,
           });
           console.log("[Cancel] Host notification email sent");
+        } else {
+          console.log("[Cancel] No connected Gmail found for cancellation email");
         }
       }
     } catch (err) {

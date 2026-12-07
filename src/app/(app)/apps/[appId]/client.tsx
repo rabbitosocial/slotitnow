@@ -29,6 +29,12 @@ import {
   type CalendarMappings,
   type CalendarMapping,
 } from "@/lib/api/google-calendar";
+import {
+  getGmailMappings,
+  setGmailMapping,
+  type GmailMappings,
+  type GmailMapping,
+} from "@/lib/api/gmail";
 
 // Google Calendar actions
 import {
@@ -40,6 +46,7 @@ import {
 
 // Gmail actions
 import { getGmailAuthUrl, disconnectGmail } from "@/lib/api/gmail";
+import type { GmailAccountWithBrand } from "@/lib/hooks/use-app-status";
 
 /** App icon components — branded SVGs for known apps, Lucide fallback */
 const APP_ICON_COMPONENTS: Record<string, React.ComponentType<{ size?: number }>> = {
@@ -80,9 +87,11 @@ export default function AppDetailClient({
   const [disconnectingKey, setDisconnectingKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const [calendarMappings, setCalendarMappings] = useState<CalendarMappings>({});
+  const [gmailMappings, setGmailMappingsState] = useState<GmailMappings>({});
   const [savingMapping, setSavingMapping] = useState<string | null>(null);
 
   const calAccounts = status.calendarAccounts;
+  const gmailAccounts = status.gmailAccounts;
 
   // All brands the user has — merge profile + calendar-account brands
   const userBrandIds = useMemo(() => {
@@ -100,11 +109,14 @@ export default function AppDetailClient({
     return Array.from(set);
   }, [profile?.brandId, profile?.brands, calAccounts]);
 
-  // Fetch calendar mappings on mount
+  // Fetch calendar + gmail mappings on mount
   useEffect(() => {
     getCalendarMappings()
       .then(setCalendarMappings)
       .catch(() => {}); // silent — not critical on first load
+    getGmailMappings()
+      .then(setGmailMappingsState)
+      .catch(() => {});
   }, []);
 
   // Refetch on window focus (OAuth popup return)
@@ -405,8 +417,61 @@ export default function AppDetailClient({
           </div>
         )}
 
-      {/* Gmail connected state */}
-      {app.provider === "gmail" && status.connected && (
+      {/* Gmail connected state — show all accounts across brands */}
+      {app.provider === "gmail" && status.connected && gmailAccounts.length > 0 && (
+        <div className="mt-5 space-y-4">
+          {gmailAccounts.map((acc, idx) => {
+            const bc = brandColor(acc.brandId);
+            return (
+              <div
+                key={`${acc.brandId}-${acc.email}-${idx}`}
+                className="bg-card border border-border rounded-xl p-5"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <p className="text-sm font-semibold truncate">{acc.email}</p>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded-full ${bc.bg} ${bc.text}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${bc.dot}`} />
+                      {acc.brandId}
+                    </span>
+                  </div>
+                  <button
+                    onClick={handleDisconnectGmail}
+                    disabled={disconnectingKey === "gmail"}
+                    title="Disconnect Gmail"
+                    className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition disabled:opacity-50"
+                  >
+                    {disconnectingKey === "gmail" ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Add account button */}
+          <button
+            onClick={handleConnect}
+            disabled={connecting}
+            className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
+          >
+            {connecting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <span className="text-lg leading-none">+</span>
+            )}
+            Add Gmail account
+          </button>
+        </div>
+      )}
+
+      {/* Gmail — single account fallback when no multi-account data */}
+      {app.provider === "gmail" && status.connected && gmailAccounts.length === 0 && (
         <div className="bg-card border border-border rounded-xl p-5 mt-5">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -428,6 +493,37 @@ export default function AppDetailClient({
           </div>
         </div>
       )}
+
+      {/* Booking Email Mapping — Gmail */}
+      {app.provider === "gmail" &&
+        status.connected &&
+        gmailAccounts.length > 0 &&
+        userBrandIds.length > 0 && (
+          <BookingEmailSection
+            userBrandIds={userBrandIds}
+            gmailAccounts={gmailAccounts}
+            gmailMappings={gmailMappings}
+            savingMapping={savingMapping}
+            onMapBrand={async (brandId, mapping) => {
+              setSavingMapping(brandId);
+              try {
+                const updated = await setGmailMapping(brandId, mapping);
+                setGmailMappingsState(updated);
+                toast.success(
+                  mapping
+                    ? `Booking email set for ${brandId}`
+                    : `Booking email cleared for ${brandId}`,
+                );
+              } catch (err) {
+                toast.error(
+                  err instanceof Error ? err.message : "Failed to save mapping",
+                );
+              } finally {
+                setSavingMapping(null);
+              }
+            }}
+          />
+        )}
 
       {/* Connect button (when not connected) */}
       {!status.connected && !status.loading && (
@@ -498,6 +594,135 @@ export default function AppDetailClient({
           connected {app.name} there, it appears connected here automatically —
           and vice versa.
         </p>
+      </div>
+    </div>
+  );
+}
+
+// ── Booking Email Mapping Section ──────────────────────────────────
+
+interface GmailOption {
+  /** Composite key: integrationBrandId or integrationBrandId|accountKey */
+  value: string;
+  label: string;
+  integrationBrandId: string;
+  accountKey?: string;
+}
+
+function BookingEmailSection({
+  userBrandIds,
+  gmailAccounts,
+  gmailMappings,
+  savingMapping,
+  onMapBrand,
+}: {
+  userBrandIds: string[];
+  gmailAccounts: GmailAccountWithBrand[];
+  gmailMappings: GmailMappings;
+  savingMapping: string | null;
+  onMapBrand: (brandId: string, mapping: GmailMapping | null) => void;
+}) {
+  // Build a flat list of all connected Gmail accounts
+  const gmailOptions = useMemo<GmailOption[]>(() => {
+    const opts: GmailOption[] = [];
+    const seen = new Set<string>();
+    for (const acc of gmailAccounts) {
+      const key = acc.accountKey
+        ? `${acc.brandId}|${acc.accountKey}`
+        : acc.brandId;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      opts.push({
+        value: key,
+        label: `${acc.email} (${acc.brandId})`,
+        integrationBrandId: acc.brandId,
+        accountKey: acc.accountKey,
+      });
+    }
+    return opts;
+  }, [gmailAccounts]);
+
+  if (gmailOptions.length === 0) return null;
+
+  function selectedValue(brandId: string): string {
+    const m = gmailMappings[brandId];
+    if (!m) return "";
+    return m.accountKey
+      ? `${m.integrationBrandId}|${m.accountKey}`
+      : m.integrationBrandId;
+  }
+
+  function handleChange(brandId: string, value: string) {
+    if (!value) {
+      onMapBrand(brandId, null);
+      return;
+    }
+    const opt = gmailOptions.find((o) => o.value === value);
+    if (!opt) return;
+    const mapping: GmailMapping = {
+      integrationBrandId: opt.integrationBrandId,
+    };
+    if (opt.accountKey) mapping.accountKey = opt.accountKey;
+    onMapBrand(brandId, mapping);
+  }
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-6 mt-5">
+      <h3 className="text-lg font-semibold mb-1">Booking Email</h3>
+      <p className="text-sm text-muted-foreground mb-5">
+        Choose which Gmail account sends booking emails for each brand.
+      </p>
+
+      <div className="space-y-4">
+        {userBrandIds.map((brandId) => {
+          const bc = brandColor(brandId);
+          const isSaving = savingMapping === brandId;
+          const current = selectedValue(brandId);
+
+          return (
+            <div key={brandId} className="flex items-center gap-3">
+              {/* Brand badge */}
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full min-w-[80px] justify-center ${bc.bg} ${bc.text}`}
+              >
+                <span className={`w-2 h-2 rounded-full ${bc.dot}`} />
+                {brandId}
+              </span>
+
+              {/* Gmail dropdown */}
+              <div className="relative flex-1">
+                <select
+                  value={current}
+                  onChange={(e) => handleChange(brandId, e.target.value)}
+                  disabled={isSaving}
+                  className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 pr-8 appearance-none cursor-pointer hover:border-primary/50 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <option value="">Auto (first available)</option>
+                  {gmailOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                {/* Chevron */}
+                <svg
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+
+              {/* Saving spinner */}
+              {isSaving && (
+                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground shrink-0" />
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

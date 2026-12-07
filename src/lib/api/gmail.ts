@@ -42,3 +42,55 @@ export async function disconnectGmail(input: {
     { method: "POST", body: input },
   );
 }
+
+// ─── Brand → Gmail Mapping ────────────────────────────────────────────
+
+export interface GmailMapping {
+  integrationBrandId: string;
+  accountKey?: string;
+}
+
+export type GmailMappings = Record<string, GmailMapping>;
+
+/** Build auth headers for direct SlotIt API calls (not CRM). */
+async function authHeaders(): Promise<Record<string, string>> {
+  const { auth } = await import("@/lib/firebase");
+  const user = auth.currentUser;
+  if (!user) return {};
+  const token = await user.getIdToken();
+  return { Authorization: `Bearer ${token}` };
+}
+
+/** Fetch all brand → Gmail mappings for the current user. */
+export async function getGmailMappings(): Promise<GmailMappings> {
+  const res = await fetch("/api/gmail/mappings", {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(`Failed to fetch Gmail mappings: ${res.status}`);
+  const data = (await res.json()) as { mappings: GmailMappings };
+  return data.mappings;
+}
+
+/** Save or clear a brand → Gmail mapping. */
+export async function setGmailMapping(
+  brandId: string,
+  mapping: GmailMapping | null,
+): Promise<GmailMappings> {
+  const body = mapping
+    ? { brandId, ...mapping }
+    : { brandId, clear: true };
+  const res = await fetch("/api/gmail/mappings", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authHeaders()),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error((errBody as { error?: string }).error || `Failed to save Gmail mapping: ${res.status}`);
+  }
+  const data = (await res.json()) as { mappings: GmailMappings };
+  return data.mappings;
+}
