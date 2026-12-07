@@ -82,6 +82,8 @@ export default function AppDetailClient({
   const [calendarMappings, setCalendarMappings] = useState<CalendarMappings>({});
   const [savingMapping, setSavingMapping] = useState<string | null>(null);
 
+  const calAccounts = status.calendarAccounts;
+
   // All brands the user has — merge profile + calendar-account brands
   const userBrandIds = useMemo(() => {
     const set = new Set<string>();
@@ -235,8 +237,6 @@ export default function AppDetailClient({
       );
     }
   }
-
-  const calAccounts = status.calendarAccounts;
 
   return (
     <div className="max-w-3xl mx-auto">
