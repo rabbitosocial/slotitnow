@@ -172,6 +172,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const now = new Date().toISOString();
     const username = email.split("@")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
 
+    // Scan user's brands from CRM
+    let userBrands: string[] = [];
+    try {
+      const blogsRes = await fetch("/api/guest/user/blogs", {
+        headers: { Authorization: token },
+      });
+      if (blogsRes.ok) {
+        const blogsData = await blogsRes.json();
+        const blogs = Array.isArray(blogsData) ? blogsData : (blogsData.data ?? []);
+        userBrands = blogs.map((b: { slug?: string; id?: string }) => b.slug || b.id).filter(Boolean);
+      }
+    } catch {
+      // CRM unavailable — continue without brands
+    }
+
     // Create profile
     const userProfile: UserProfile = {
       uid,
@@ -183,7 +198,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       username,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       plan: "free",
-      brandId: `slotitnow-${uid}`,
+      brandId: userBrands[0] || `slotitnow-${uid}`,
+      brands: userBrands.length > 0 ? userBrands : undefined,
       onboardingComplete: false,
       createdAt: now as unknown as import("@/lib/types").Timestamp,
       updatedAt: now as unknown as import("@/lib/types").Timestamp,
@@ -291,6 +307,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     setUser(authUser);
 
+    // Scan user's brands from CRM (guest API)
+    let userBrands: string[] = [];
+    try {
+      const blogsRes = await fetch("/api/guest/user/blogs", {
+        headers: { Authorization: createData.idToken },
+      });
+      if (blogsRes.ok) {
+        const blogsData = await blogsRes.json();
+        const blogs = Array.isArray(blogsData) ? blogsData : (blogsData.data ?? []);
+        userBrands = blogs.map((b: { slug?: string; id?: string }) => b.slug || b.id).filter(Boolean);
+      }
+    } catch {
+      // CRM unavailable — continue without brands
+    }
+
     // Create profile via meetings API
     const now = new Date().toISOString() as unknown as import("@/lib/types").Timestamp;
     const userProfile: UserProfile = {
@@ -303,7 +334,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       username: username.toLowerCase(),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       plan: "free",
-      brandId: `slotitnow-${createData.localId}`,
+      brandId: userBrands[0] || `slotitnow-${createData.localId}`,
+      brands: userBrands.length > 0 ? userBrands : undefined,
       onboardingComplete: false,
       createdAt: now,
       updatedAt: now,
