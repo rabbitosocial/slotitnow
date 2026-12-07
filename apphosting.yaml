@@ -14,5 +14,3 @@ env:
     value: slotitnow
   - variable: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
     value: pk_live_51TYvNT14xyb8a1VGAqMtd3fFgqsEWoNdSo39u3Jj2aTEig4tqg3wPEqsJtsg98Dd1WbAxdtS4cQJIV7DkU5YGGwk00uknWvHQm
-  - variable: CRM_FIREBASE_API_KEY
-    secret: CRM_FIREBASE_API_KEY

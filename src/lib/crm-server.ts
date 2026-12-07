@@ -14,51 +14,44 @@
  * brands from the user's Firestore profile to find connected integrations.
  */
 
-import { adminAuth, adminDb } from "./firebase-admin";
+import { GoogleAuth } from "google-auth-library";
+import { adminDb } from "./firebase-admin";
 
-// Token exchange must use the RABBITO project's API key (where users & CRM live),
-// not slotitnow's client key, so the ID token is valid for the CRM API.
-const CRM_FIREBASE_API_KEY = process.env.CRM_FIREBASE_API_KEY!;
 const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
-/**
- * Get a fresh Firebase ID token for a given user UID.
- * Uses Admin SDK custom token → REST API exchange.
- */
-export async function getIdTokenForUser(uid: string): Promise<string> {
-  const customToken = await adminAuth.createCustomToken(uid);
-  const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${CRM_FIREBASE_API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
-    },
-  );
+// Google Auth client for generating identity tokens (service-to-service).
+// On Cloud Run / Firebase App Hosting the compute SA's identity token is
+// generated automatically via the metadata server — no secrets needed.
+const googleAuth = new GoogleAuth();
+let _idTokenClient: Awaited<ReturnType<GoogleAuth["getIdTokenClient"]>> | null = null;
 
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Failed to exchange custom token: ${res.status} ${err}`);
+async function getIdTokenClient() {
+  if (!_idTokenClient) {
+    _idTokenClient = await googleAuth.getIdTokenClient(CRM_BASE);
   }
-
-  const data = (await res.json()) as { idToken: string };
-  return data.idToken;
+  return _idTokenClient;
 }
 
 /**
  * Make an authenticated CRM API call on behalf of a host user.
+ *
+ * Uses a Google Cloud identity token (OIDC) for service-to-service auth.
+ * The CRM verifies the token and trusts the X-On-Behalf-Of header to
+ * identify the user, since the caller is a trusted service account.
  */
 export async function crmFetch<T = unknown>(
   hostUid: string,
   path: string,
   options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
-  const token = await getIdTokenForUser(hostUid);
+  const client = await getIdTokenClient();
+  const authHeaders = await client.getRequestHeaders();
   const url = `${CRM_BASE}${path}`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
+    "X-On-Behalf-Of": hostUid,
+    ...authHeaders,
   };
 
   const res = await fetch(url, {
