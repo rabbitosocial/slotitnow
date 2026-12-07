@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { fetchBrandData, saveBrandData, type BrandData } from "@/lib/api/brand";
 
-const STORAGE_KEY = "slotit-brand-data";
-const STORAGE_BRAND_ID_KEY = "slotit-brand-id";
+const STORAGE_PREFIX = "slotit-brand-";
+
+function storageKey(brandId: string): string {
+  return `${STORAGE_PREFIX}${brandId}`;
+}
 
 interface StoredBrand {
   brandId: string;
@@ -15,10 +18,9 @@ interface StoredBrand {
 
 function getStoredBrand(brandId: string): BrandData | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey(brandId));
     if (!raw) return null;
     const stored: StoredBrand = JSON.parse(raw);
-    // Only return if brandId matches
     if (stored.brandId !== brandId) return null;
     return stored.data;
   } catch {
@@ -29,19 +31,9 @@ function getStoredBrand(brandId: string): BrandData | null {
 function setStoredBrand(brandId: string, data: BrandData): void {
   try {
     const stored: StoredBrand = { brandId, data, fetchedAt: Date.now() };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
-    localStorage.setItem(STORAGE_BRAND_ID_KEY, brandId);
+    localStorage.setItem(storageKey(brandId), JSON.stringify(stored));
   } catch {
     // localStorage full or unavailable — silent fail
-  }
-}
-
-function clearStoredBrand(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.removeItem(STORAGE_BRAND_ID_KEY);
-  } catch {
-    // ignore
   }
 }
 
@@ -62,15 +54,15 @@ export interface UseBrandReturn {
 }
 
 /**
- * Local-first brand hook.
+ * Local-first brand hook for a specific brandId.
  *
- * On first mount (per session), fetches brand from the API and caches in
- * localStorage. All subsequent reads come from local storage.
- * Only the refresh() function re-fetches from the API.
+ * On first mount, fetches brand from the API and caches in
+ * localStorage (keyed per brandId). All subsequent reads come from
+ * local storage. Only refresh() re-fetches from the API.
  */
-export function useBrand(): UseBrandReturn {
+export function useBrand(brandIdOverride?: string): UseBrandReturn {
   const { profile } = useAuth();
-  const brandId = profile?.brandId ?? null;
+  const brandId = brandIdOverride ?? profile?.brandId ?? null;
 
   const [brand, setBrand] = useState<BrandData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -78,22 +70,30 @@ export function useBrand(): UseBrandReturn {
   const [error, setError] = useState<string | null>(null);
   const [isNew, setIsNew] = useState(false);
 
-  // Initial load: check localStorage first, then fetch from API once
+  // Reset state when brandId changes
   useEffect(() => {
     if (!brandId) {
+      setBrand(null);
       setLoading(false);
+      setError(null);
+      setIsNew(false);
       return;
     }
 
+    // Check localStorage first
     const cached = getStoredBrand(brandId);
     if (cached) {
       setBrand(cached);
       setLoading(false);
+      setError(null);
+      setIsNew(false);
       return;
     }
 
-    // No cache — fetch from API (this is the ONE api call)
+    // No cache — fetch from API (this is the ONE api call per brand)
     let cancelled = false;
+    setLoading(true);
+    setError(null);
 
     async function load() {
       try {
@@ -104,7 +104,6 @@ export function useBrand(): UseBrandReturn {
         setIsNew(false);
       } catch (err: unknown) {
         if (cancelled) return;
-        // If 404 or similar, treat as new brand
         const message = err instanceof Error ? err.message : String(err);
         if (message.includes("404") || message.includes("not found")) {
           const empty: BrandData = {};
@@ -140,7 +139,6 @@ export function useBrand(): UseBrandReturn {
     setError(null);
     try {
       await saveBrandData({ brandId, ...brand });
-      // Update local storage with saved state
       setStoredBrand(brandId, brand);
       setIsNew(false);
     } catch (err: unknown) {
@@ -177,4 +175,22 @@ export function useBrand(): UseBrandReturn {
   }, [brandId]);
 
   return { brand, brandId, loading, saving, error, isNew, updateField, save, refresh };
+}
+
+/**
+ * Returns the list of all brand IDs from the user's profile.
+ * Deduplicates brandId + brands[].
+ */
+export function useBrandIds(): string[] {
+  const { profile } = useAuth();
+  return useMemo(() => {
+    const set = new Set<string>();
+    if (profile?.brandId) set.add(profile.brandId);
+    if (profile?.brands) {
+      for (const b of profile.brands) {
+        if (b) set.add(b);
+      }
+    }
+    return Array.from(set);
+  }, [profile?.brandId, profile?.brands]);
 }
