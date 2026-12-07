@@ -502,47 +502,22 @@ export default function AppDetailClient({
             );
           })}
 
-          {/* Add account button — pick first unconnected brand */}
+          {/* Add account button — same clean pattern as calendar;
+              silently picks the first brand without a Gmail connection */}
           {unconnectedGmailBrands.length > 0 && (
             <div className="flex items-center gap-3 flex-wrap">
-              {unconnectedGmailBrands.length === 1 ? (
-                <button
-                  onClick={() => handleConnect(unconnectedGmailBrands[0])}
-                  disabled={connecting}
-                  className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
-                >
-                  {connecting ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <span className="text-lg leading-none">+</span>
-                  )}
-                  Add Gmail account
-                </button>
-              ) : (
-                <>
-                  <select
-                    value={connectBrandId || unconnectedGmailBrands[0]}
-                    onChange={(e) => setConnectBrandId(e.target.value)}
-                    className="text-sm bg-background border border-border rounded-lg px-3 py-2.5"
-                  >
-                    {unconnectedGmailBrands.map((b) => (
-                      <option key={b} value={b}>{b}</option>
-                    ))}
-                  </select>
-                  <button
-                    onClick={() => handleConnect(connectBrandId || unconnectedGmailBrands[0])}
-                    disabled={connecting}
-                    className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
-                  >
-                    {connecting ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <span className="text-lg leading-none">+</span>
-                    )}
-                    Add Gmail account
-                  </button>
-                </>
-              )}
+              <button
+                onClick={() => handleConnect(unconnectedGmailBrands[0])}
+                disabled={connecting}
+                className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
+              >
+                {connecting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <span className="text-lg leading-none">+</span>
+                )}
+                Add Gmail account
+              </button>
             </div>
           )}
         </div>
