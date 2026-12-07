@@ -99,7 +99,7 @@ export default function BrandPage() {
                   className="w-5 h-5 rounded-full object-cover"
                 />
               )}
-              <span>{brand.displayName}</span>
+              <span>@{brand.slug}</span>
               {isDefault && (
                 <span className="text-[10px] bg-primary/15 text-primary px-1.5 py-0.5 rounded-full font-medium">
                   Default
