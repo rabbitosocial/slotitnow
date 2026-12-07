@@ -13,6 +13,8 @@ import {
   RefreshCw,
   Check,
   Trash2,
+  Palette,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -32,8 +34,11 @@ import {
 import {
   getGmailMappings,
   setGmailMapping,
+  getEmailTemplates,
+  saveEmailTemplates,
   type GmailMappings,
   type GmailMapping,
+  type EmailTemplateSettings,
 } from "@/lib/api/gmail";
 
 // Google Calendar actions
@@ -84,11 +89,14 @@ export default function AppDetailClient({
   const connectedBrandId = status.brandId || primaryBrandId;
 
   const [connecting, setConnecting] = useState(false);
+  const [connectBrandId, setConnectBrandId] = useState("");
   const [disconnectingKey, setDisconnectingKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const [calendarMappings, setCalendarMappings] = useState<CalendarMappings>({});
   const [gmailMappings, setGmailMappingsState] = useState<GmailMappings>({});
   const [savingMapping, setSavingMapping] = useState<string | null>(null);
+  const [emailTemplates, setEmailTemplates] = useState<EmailTemplateSettings>({});
+  const [emailTemplatesLoaded, setEmailTemplatesLoaded] = useState(false);
 
   const calAccounts = status.calendarAccounts;
   const gmailAccounts = status.gmailAccounts;
@@ -117,6 +125,9 @@ export default function AppDetailClient({
     getGmailMappings()
       .then(setGmailMappingsState)
       .catch(() => {});
+    getEmailTemplates()
+      .then((t) => { setEmailTemplates(t); setEmailTemplatesLoaded(true); })
+      .catch(() => setEmailTemplatesLoaded(true));
   }, []);
 
   // Refetch on window focus (OAuth popup return)
@@ -148,18 +159,19 @@ export default function AppDetailClient({
   const LucideIcon = APP_LUCIDE_ICONS[app.id] ?? Store;
 
   // ── Connect / Add account ──
-  async function handleConnect() {
-    if (!primaryBrandId) {
+  async function handleConnect(overrideBrandId?: string) {
+    const brandToUse = overrideBrandId || connectBrandId || primaryBrandId;
+    if (!brandToUse) {
       toast.error("No brand configured — please contact support.");
       return;
     }
     setConnecting(true);
     try {
       if (app!.provider === "google-calendar") {
-        const { authUrl } = await getGoogleCalendarAuthUrl(primaryBrandId);
+        const { authUrl } = await getGoogleCalendarAuthUrl(brandToUse);
         window.open(authUrl, "_blank");
       } else {
-        const { authUrl } = await getGmailAuthUrl(primaryBrandId);
+        const { authUrl } = await getGmailAuthUrl(brandToUse);
         window.open(authUrl, "_blank");
       }
       toast.info("Complete the sign-in in the new tab, then come back here.");
@@ -191,7 +203,24 @@ export default function AppDetailClient({
     }
   }
 
-  // ── Disconnect Gmail ──
+  // ── Disconnect Gmail (per-account) ──
+  async function handleDisconnectGmailAccount(acc: GmailAccountWithBrand) {
+    const key = `gmail-${acc.brandId}-${acc.accountKey || ""}`;
+    setDisconnectingKey(key);
+    try {
+      await disconnectGmail({ brandId: acc.brandId, accountKey: acc.accountKey });
+      refetchAll();
+      toast.success(`${acc.email} disconnected`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to disconnect",
+      );
+    } finally {
+      setDisconnectingKey(null);
+    }
+  }
+
+  // Legacy single-account disconnect fallback
   async function handleDisconnectGmail() {
     if (!connectedBrandId) return;
     setDisconnectingKey("gmail");
@@ -402,7 +431,7 @@ export default function AppDetailClient({
             {/* Bottom actions */}
             <div className="flex items-center gap-3 flex-wrap">
               <button
-                onClick={handleConnect}
+                onClick={() => handleConnect()}
                 disabled={connecting}
                 className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
               >
@@ -422,6 +451,8 @@ export default function AppDetailClient({
         <div className="mt-5 space-y-4">
           {gmailAccounts.map((acc, idx) => {
             const bc = brandColor(acc.brandId);
+            const dKey = `gmail-${acc.brandId}-${acc.accountKey || ""}`;
+            const isDisconnecting = disconnectingKey === dKey;
             return (
               <div
                 key={`${acc.brandId}-${acc.email}-${idx}`}
@@ -438,12 +469,12 @@ export default function AppDetailClient({
                     </span>
                   </div>
                   <button
-                    onClick={handleDisconnectGmail}
-                    disabled={disconnectingKey === "gmail"}
+                    onClick={() => handleDisconnectGmailAccount(acc)}
+                    disabled={isDisconnecting}
                     title="Disconnect Gmail"
                     className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition disabled:opacity-50"
                   >
-                    {disconnectingKey === "gmail" ? (
+                    {isDisconnecting ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <Trash2 className="w-4 h-4" />
@@ -454,19 +485,40 @@ export default function AppDetailClient({
             );
           })}
 
-          {/* Add account button */}
-          <button
-            onClick={handleConnect}
-            disabled={connecting}
-            className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
-          >
-            {connecting ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <span className="text-lg leading-none">+</span>
+          {/* Add account button with brand picker */}
+          <div className="flex items-center gap-2 flex-wrap">
+            {userBrandIds.length > 1 && (
+              <div className="relative">
+                <select
+                  value={connectBrandId || primaryBrandId}
+                  onChange={(e) => setConnectBrandId(e.target.value)}
+                  className="text-sm bg-background border border-border rounded-lg px-3 py-2.5 pr-8 appearance-none cursor-pointer hover:border-primary/50 transition"
+                >
+                  {userBrandIds.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+                <svg
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"
+                  fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
             )}
-            Add Gmail account
-          </button>
+            <button
+              onClick={() => handleConnect()}
+              disabled={connecting}
+              className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
+            >
+              {connecting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <span className="text-lg leading-none">+</span>
+              )}
+              Add Gmail account
+            </button>
+          </div>
         </div>
       )}
 
@@ -492,6 +544,17 @@ export default function AppDetailClient({
             </button>
           </div>
         </div>
+      )}
+
+      {/* Email Template Editor — Gmail */}
+      {app.provider === "gmail" && status.connected && emailTemplatesLoaded && (
+        <EmailTemplateEditor
+          templates={emailTemplates}
+          onSave={async (updated) => {
+            const saved = await saveEmailTemplates(updated);
+            setEmailTemplates(saved);
+          }}
+        />
       )}
 
       {/* Booking Email Mapping — Gmail */}
@@ -529,7 +592,7 @@ export default function AppDetailClient({
       {!status.connected && !status.loading && (
         <div className="mt-5">
           <button
-            onClick={handleConnect}
+            onClick={() => handleConnect()}
             disabled={connecting}
             className="flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 rounded-lg px-5 py-2.5 transition disabled:opacity-50"
           >
@@ -594,6 +657,214 @@ export default function AppDetailClient({
           connected {app.name} there, it appears connected here automatically —
           and vice versa.
         </p>
+      </div>
+    </div>
+  );
+}
+
+// ── Email Template Editor ──────────────────────────────────────────
+
+const TEMPLATE_VARS_HELP = "Variables: {{guestName}}, {{hostName}}, {{meetingName}}, {{date}}, {{time}}, {{duration}}, {{tzCity}}";
+
+const DEFAULT_TEMPLATES: EmailTemplateSettings = {
+  confirmationSubject: "",
+  hostNotificationSubject: "",
+  greeting: "",
+  hostGreeting: "",
+  accentColor: "#B47A26",
+  bgColor: "#FFF7E6",
+  footerText: "",
+  showRabbitoBranding: true,
+};
+
+function EmailTemplateEditor({
+  templates,
+  onSave,
+}: {
+  templates: EmailTemplateSettings;
+  onSave: (updated: EmailTemplateSettings) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<EmailTemplateSettings>({ ...DEFAULT_TEMPLATES, ...templates });
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  // Sync when parent reloads
+  useEffect(() => {
+    setDraft({ ...DEFAULT_TEMPLATES, ...templates });
+    setDirty(false);
+  }, [templates]);
+
+  function update(field: keyof EmailTemplateSettings, value: string | boolean) {
+    setDraft((prev) => ({ ...prev, [field]: value }));
+    setDirty(true);
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      // Only send non-empty fields
+      const payload: EmailTemplateSettings = {};
+      if (draft.confirmationSubject) payload.confirmationSubject = draft.confirmationSubject;
+      if (draft.hostNotificationSubject) payload.hostNotificationSubject = draft.hostNotificationSubject;
+      if (draft.greeting) payload.greeting = draft.greeting;
+      if (draft.hostGreeting) payload.hostGreeting = draft.hostGreeting;
+      if (draft.accentColor && draft.accentColor !== "#B47A26") payload.accentColor = draft.accentColor;
+      if (draft.bgColor && draft.bgColor !== "#FFF7E6") payload.bgColor = draft.bgColor;
+      if (draft.footerText) payload.footerText = draft.footerText;
+      if (draft.showRabbitoBranding === false) payload.showRabbitoBranding = false;
+      await onSave(payload);
+      setDirty(false);
+      toast.success("Email template saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleReset() {
+    setDraft({ ...DEFAULT_TEMPLATES });
+    setDirty(true);
+  }
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-6 mt-5">
+      <div className="flex items-center gap-2 mb-1">
+        <Palette className="w-5 h-5 text-muted-foreground" />
+        <h3 className="text-lg font-semibold">Email Templates</h3>
+      </div>
+      <p className="text-sm text-muted-foreground mb-5">
+        Customize the look and content of booking emails.
+      </p>
+
+      <div className="space-y-5">
+        {/* Subject Lines */}
+        <div>
+          <h4 className="text-sm font-medium mb-3">Subject Lines</h4>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Guest confirmation</label>
+              <input
+                type="text"
+                value={draft.confirmationSubject || ""}
+                onChange={(e) => update("confirmationSubject", e.target.value)}
+                placeholder="Confirmed: {{meetingName}} with {{hostName}} — {{date}}"
+                className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Host notification</label>
+              <input
+                type="text"
+                value={draft.hostNotificationSubject || ""}
+                onChange={(e) => update("hostNotificationSubject", e.target.value)}
+                placeholder="New booking: {{guestName}} — {{date}} at {{time}}"
+                className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
+              />
+            </div>
+            <p className="text-[11px] text-muted-foreground">{TEMPLATE_VARS_HELP}</p>
+          </div>
+        </div>
+
+        {/* Greetings */}
+        <div>
+          <h4 className="text-sm font-medium mb-3">Greetings</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Guest heading</label>
+              <input
+                type="text"
+                value={draft.greeting || ""}
+                onChange={(e) => update("greeting", e.target.value)}
+                placeholder="You're booked"
+                className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Host heading</label>
+              <input
+                type="text"
+                value={draft.hostGreeting || ""}
+                onChange={(e) => update("hostGreeting", e.target.value)}
+                placeholder="New booking"
+                className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Colors */}
+        <div>
+          <h4 className="text-sm font-medium mb-3">Colors</h4>
+          <div className="flex items-center gap-6">
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-muted-foreground">Accent</label>
+              <input
+                type="color"
+                value={draft.accentColor || "#B47A26"}
+                onChange={(e) => update("accentColor", e.target.value)}
+                className="w-8 h-8 rounded-lg border border-border cursor-pointer p-0.5"
+              />
+              <span className="text-xs text-muted-foreground font-mono">{draft.accentColor || "#B47A26"}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-muted-foreground">Background</label>
+              <input
+                type="color"
+                value={draft.bgColor || "#FFF7E6"}
+                onChange={(e) => update("bgColor", e.target.value)}
+                className="w-8 h-8 rounded-lg border border-border cursor-pointer p-0.5"
+              />
+              <span className="text-xs text-muted-foreground font-mono">{draft.bgColor || "#FFF7E6"}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div>
+          <h4 className="text-sm font-medium mb-3">Footer</h4>
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-muted-foreground mb-1">Custom footer text</label>
+              <input
+                type="text"
+                value={draft.footerText || ""}
+                onChange={(e) => update("footerText", e.target.value)}
+                placeholder="e.g. © 2026 Your Company Name"
+                className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
+              />
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={draft.showRabbitoBranding !== false}
+                onChange={(e) => update("showRabbitoBranding", e.target.checked)}
+                className="accent-primary w-4 h-4"
+              />
+              <span className="text-sm">Show &quot;Scheduled with SlotIt&quot; branding</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Actions */}
+      <div className="flex items-center gap-3 mt-6 pt-4 border-t border-border">
+        <button
+          onClick={handleSave}
+          disabled={saving || !dirty}
+          className="flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg px-4 py-2 hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+          Save
+        </button>
+        <button
+          onClick={handleReset}
+          disabled={saving}
+          className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground border border-border rounded-lg px-4 py-2 transition disabled:opacity-50"
+        >
+          <RotateCcw className="w-4 h-4" />
+          Reset to defaults
+        </button>
       </div>
     </div>
   );

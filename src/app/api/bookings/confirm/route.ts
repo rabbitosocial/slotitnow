@@ -193,6 +193,21 @@ export async function POST(req: NextRequest) {
     const tzCity = guestTz.split("/").pop()?.replace(/_/g, " ") || guestTz;
     const isNowMode = booking.isNowMode === true;
 
+    // Load custom email template settings (if any)
+    const emailTemplates = (host.emailTemplates as Record<string, unknown>) || {};
+    const customTemplateSettings = Object.keys(emailTemplates).length > 0
+      ? {
+          confirmationSubject: emailTemplates.confirmationSubject as string | undefined,
+          hostNotificationSubject: emailTemplates.hostNotificationSubject as string | undefined,
+          greeting: emailTemplates.greeting as string | undefined,
+          hostGreeting: emailTemplates.hostGreeting as string | undefined,
+          accentColor: emailTemplates.accentColor as string | undefined,
+          bgColor: emailTemplates.bgColor as string | undefined,
+          footerText: emailTemplates.footerText as string | undefined,
+          showRabbitoBranding: emailTemplates.showRabbitoBranding as boolean | undefined,
+        }
+      : undefined;
+
     const emailData = {
       guestName: booking.guestName as string,
       guestEmail: booking.guestEmail as string,
@@ -209,6 +224,7 @@ export async function POST(req: NextRequest) {
       notes: (booking.notes as string) || undefined,
       bookingUrl: `slotitnow.com/${bookingBrandId || ""}`,
       manageUrl,
+      custom: customTemplateSettings,
     };
 
     // Check for explicit brand → Gmail mapping first, then fall back

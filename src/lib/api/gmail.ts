@@ -36,6 +36,7 @@ export async function getGmailStatus(
 
 export async function disconnectGmail(input: {
   brandId: string;
+  accountKey?: string;
 }): Promise<{ ok: true }> {
   return apiClient<{ ok: true }>(
     "/v1/integrations/gmail/disconnect",
@@ -69,6 +70,49 @@ export async function getGmailMappings(): Promise<GmailMappings> {
   if (!res.ok) throw new Error(`Failed to fetch Gmail mappings: ${res.status}`);
   const data = (await res.json()) as { mappings: GmailMappings };
   return data.mappings;
+}
+
+// ─── Email Template Customization ─────────────────────────────────────────
+
+export interface EmailTemplateSettings {
+  confirmationSubject?: string;
+  hostNotificationSubject?: string;
+  greeting?: string;
+  hostGreeting?: string;
+  accentColor?: string;
+  bgColor?: string;
+  footerText?: string;
+  showRabbitoBranding?: boolean;
+}
+
+/** Fetch email template settings for the current user. */
+export async function getEmailTemplates(): Promise<EmailTemplateSettings> {
+  const res = await fetch("/api/email-templates", {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(`Failed to fetch email templates: ${res.status}`);
+  const data = (await res.json()) as { templates: EmailTemplateSettings };
+  return data.templates;
+}
+
+/** Save email template settings. */
+export async function saveEmailTemplates(
+  templates: EmailTemplateSettings,
+): Promise<EmailTemplateSettings> {
+  const res = await fetch("/api/email-templates", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authHeaders()),
+    },
+    body: JSON.stringify(templates),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error((errBody as { error?: string }).error || `Failed to save templates: ${res.status}`);
+  }
+  const data = (await res.json()) as { templates: EmailTemplateSettings };
+  return data.templates;
 }
 
 /** Save or clear a brand → Gmail mapping. */
