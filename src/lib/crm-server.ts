@@ -9,11 +9,12 @@
  *   2. Exchange it for a real ID token via the Firebase Auth REST API
  *   3. Use that ID token for CRM API calls
  *
- * This is safe because the Admin SDK is only available server-side and
- * the custom token is short-lived (1 hour).
+ * IMPORTANT: Integrations (Calendar, Gmail) may be connected under ANY of
+ * the user's brands, not necessarily the booking's brandId. We search all
+ * brands from the user's Firestore profile to find connected integrations.
  */
 
-import { adminAuth } from "./firebase-admin";
+import { adminAuth, adminDb } from "./firebase-admin";
 
 const FIREBASE_API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyCpe7CQr9pinlaI5dA2_Z_c6ZKUXdkT0Ms";
 const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
@@ -23,10 +24,7 @@ const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
  * Uses Admin SDK custom token → REST API exchange.
  */
 export async function getIdTokenForUser(uid: string): Promise<string> {
-  // 1. Create a custom token
   const customToken = await adminAuth.createCustomToken(uid);
-
-  // 2. Exchange it for an ID token via Firebase Auth REST API
   const res = await fetch(
     `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${FIREBASE_API_KEY}`,
     {
@@ -58,7 +56,7 @@ export async function crmFetch<T = unknown>(
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    "Authorization": `Bearer ${token}`,
+    Authorization: `Bearer ${token}`,
   };
 
   const res = await fetch(url, {
@@ -75,28 +73,129 @@ export async function crmFetch<T = unknown>(
   return res.json() as Promise<T>;
 }
 
+// ─── Types ────────────────────────────────────────────────────────
+
+export interface CalendarAccount {
+  accountKey: string;
+  email: string;
+  calendars: Array<{
+    id: string;
+    enabled: boolean;
+    accessRole?: string;
+    primary?: boolean;
+    summary?: string;
+  }>;
+}
+
+export interface CalendarStatusResult {
+  accounts: CalendarAccount[];
+}
+
+export interface GmailStatusResult {
+  connected: boolean;
+  email?: string;
+}
+
+export interface CalendarEventResult {
+  eventId?: string;
+  meeting?: { meetLink?: string; conferenceUrl?: string; hangoutLink?: string };
+  htmlLink?: string;
+}
+
+// ─── Brand resolution ─────────────────────────────────────────────
+
 /**
- * Check Google Calendar integration status for a brand.
+ * Get all brand IDs for a user from their Firestore profile.
+ * Returns deduplicated list: [profile.brandId, ...profile.brands].
  */
-export async function getCalendarStatus(hostUid: string, brandId: string) {
-  return crmFetch<{
-    accounts: Array<{
-      accountKey: string;
-      email: string;
-      calendars: Array<{
-        id: string;
-        enabled: boolean;
-        accessRole?: string;
-        primary?: boolean;
-        summary?: string;
-      }>;
-    }>;
-  }>(hostUid, `/v1/integrations/google-calendar/status?brandId=${encodeURIComponent(brandId)}`);
+export async function getUserBrandIds(hostUid: string): Promise<string[]> {
+  const userDoc = await adminDb.collection("users").doc(hostUid).get();
+  if (!userDoc.exists) return [];
+  const data = userDoc.data()!;
+  const set = new Set<string>();
+  if (data.brandId) set.add(data.brandId);
+  if (Array.isArray(data.brands)) {
+    for (const b of data.brands) {
+      if (b) set.add(b);
+    }
+  }
+  return Array.from(set);
 }
 
 /**
- * Create a Google Calendar event with optional Meet link.
+ * Find the first brand that has Google Calendar connected.
+ * Returns the status + brandId, or null if none connected.
  */
+export async function findConnectedCalendar(
+  hostUid: string,
+  primaryBrandId?: string,
+): Promise<{ brandId: string; status: CalendarStatusResult } | null> {
+  const brands = await getUserBrandIds(hostUid);
+
+  // Check primary brand first for speed
+  if (primaryBrandId && brands.includes(primaryBrandId)) {
+    const idx = brands.indexOf(primaryBrandId);
+    brands.splice(idx, 1);
+    brands.unshift(primaryBrandId);
+  }
+
+  for (const brandId of brands) {
+    try {
+      const status = await crmFetch<CalendarStatusResult>(
+        hostUid,
+        `/v1/integrations/google-calendar/status?brandId=${encodeURIComponent(brandId)}`,
+      );
+      if (status.accounts && status.accounts.length > 0) {
+        return { brandId, status };
+      }
+    } catch {
+      // skip failed brand
+    }
+  }
+  return null;
+}
+
+/**
+ * Find the first brand that has Gmail connected.
+ * Returns the status + brandId, or null if none connected.
+ */
+export async function findConnectedGmail(
+  hostUid: string,
+  primaryBrandId?: string,
+): Promise<{ brandId: string; status: GmailStatusResult } | null> {
+  const brands = await getUserBrandIds(hostUid);
+
+  if (primaryBrandId && brands.includes(primaryBrandId)) {
+    const idx = brands.indexOf(primaryBrandId);
+    brands.splice(idx, 1);
+    brands.unshift(primaryBrandId);
+  }
+
+  for (const brandId of brands) {
+    try {
+      const status = await crmFetch<GmailStatusResult>(
+        hostUid,
+        `/v1/integrations/gmail/status?brandId=${encodeURIComponent(brandId)}`,
+      );
+      if (status.connected) {
+        return { brandId, status };
+      }
+    } catch {
+      // skip failed brand
+    }
+  }
+  return null;
+}
+
+// ─── Direct API calls (when brandId is already known) ─────────────
+
+export async function getCalendarStatus(hostUid: string, brandId: string) {
+  return crmFetch<CalendarStatusResult>(
+    hostUid,
+    `/v1/integrations/google-calendar/status?brandId=${encodeURIComponent(brandId)}`,
+  );
+}
+
 export async function createCalendarEvent(
   hostUid: string,
   payload: {
@@ -113,28 +212,36 @@ export async function createCalendarEvent(
     notifyAttendees?: boolean;
   },
 ) {
-  return crmFetch<{
-    eventId?: string;
-    meeting?: { meetLink?: string; conferenceUrl?: string; hangoutLink?: string };
-  }>(hostUid, `/v1/integrations/google-calendar/events`, {
-    method: "POST",
-    body: payload,
-  });
+  return crmFetch<CalendarEventResult>(
+    hostUid,
+    `/v1/integrations/google-calendar/events`,
+    { method: "POST", body: payload },
+  );
 }
 
-/**
- * Check Gmail integration status for a brand.
- */
+export async function deleteCalendarEvent(
+  hostUid: string,
+  payload: {
+    brandId: string;
+    accountKey: string;
+    calendarId: string;
+    eventId: string;
+  },
+) {
+  return crmFetch<{ ok: true }>(
+    hostUid,
+    `/v1/integrations/google-calendar/events/delete`,
+    { method: "POST", body: payload },
+  );
+}
+
 export async function getGmailStatus(hostUid: string, brandId: string) {
-  return crmFetch<{ connected: boolean; email?: string }>(
+  return crmFetch<GmailStatusResult>(
     hostUid,
     `/v1/integrations/gmail/status?brandId=${encodeURIComponent(brandId)}`,
   );
 }
 
-/**
- * Send an email via the host's connected Gmail account.
- */
 export async function sendGmail(
   hostUid: string,
   payload: {

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import {
-  getCalendarStatus,
+  findConnectedCalendar,
+  findConnectedGmail,
   createCalendarEvent,
-  getGmailStatus,
   sendGmail,
 } from "@/lib/crm-server";
 import {
@@ -22,8 +22,8 @@ import { format } from "date-fns";
  *   2. Send confirmation email to guest + notification to host via Gmail
  *   3. Update the booking doc with meetLink + googleEventId
  *
- * This runs server-side so we can use the CRM API (which needs the host's
- * stored OAuth tokens) without exposing them to the guest.
+ * Integrations may live under ANY of the host's brands (not just the
+ * booking's brandId). We search all brands to find connected Calendar & Gmail.
  *
  * Body: { bookingId: string }
  */
@@ -49,30 +49,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Host not found" }, { status: 404 });
     }
     const host = hostSnap.data()!;
-    const brandId = booking.brandId || host.brandId;
     const hostUid = booking.hostUid as string;
-
-    if (!brandId) {
-      return NextResponse.json(
-        { ok: true, calendarCreated: false, emailSent: false, reason: "No brandId — integrations not available" },
-        { status: 200 },
-      );
-    }
+    const bookingBrandId = booking.brandId || host.brandId;
 
     // 3. Read the event type for meeting details
     const etRef = adminDb.collection("users").doc(hostUid).collection("eventTypes").doc(booking.eventTypeId);
     const etSnap = await etRef.get();
     const eventType = etSnap.exists ? etSnap.data()! : null;
     const meetingName = eventType
-      ? (eventType.name || eventType.title || "Meeting").replace(/^\d+[\s-]*(minute|min(ute)?s?)[\s-]*/i, "").trim() || "Meeting"
+      ? (eventType.name || eventType.title || "Meeting")
+          .replace(/^\d+[\s-]*(minute|min(ute)?s?)[\s-]*/i, "")
+          .trim() || "Meeting"
       : "Meeting";
     const locationStr = eventType?.location || "google_meet";
     const duration = eventType?.duration || 30;
 
-    const locationLabel = locationStr === "google_meet" ? "Video"
-      : locationStr === "phone" ? "Phone"
-      : locationStr === "in_person" ? "In Person"
-      : (eventType?.customLocation as string) || "Video";
+    const locationLabel =
+      locationStr === "google_meet"
+        ? "Video"
+        : locationStr === "phone"
+          ? "Phone"
+          : locationStr === "in_person"
+            ? "In Person"
+            : (eventType?.customLocation as string) || "Video";
 
     const hostName = host.displayName || "Host";
     const hostFirstName = hostName.split(" ")[0];
@@ -82,16 +81,29 @@ export async function POST(req: NextRequest) {
     const startTime = booking.startTime.toDate() as Date;
     const endTime = booking.endTime.toDate() as Date;
 
+    // Cancel/update URL using the booking's cancelToken
+    const cancelToken = booking.cancelToken as string | undefined;
+    const manageUrl = cancelToken
+      ? `https://slotitnow.com/booking/${bookingId}?token=${cancelToken}`
+      : undefined;
+
     let meetLink: string | null = null;
     let googleEventId: string | null = null;
     let calendarCreated = false;
     let emailSent = false;
+    let calendarBrandId: string | null = null;
+    let calAccountKey: string | null = null;
+    let calCalendarId: string | null = null;
 
     // ─── 4. GOOGLE CALENDAR ───────────────────────────────────────
+    // Search ALL user brands to find which one has Calendar connected
     try {
-      const calStatus = await getCalendarStatus(hostUid, brandId);
+      const calResult = await findConnectedCalendar(hostUid, bookingBrandId);
 
-      if (calStatus.accounts && calStatus.accounts.length > 0) {
+      if (calResult) {
+        const { brandId: calBrand, status: calStatus } = calResult;
+        calendarBrandId = calBrand;
+
         // Find a writable primary calendar
         let targetAccount: string | null = null;
         let targetCalendar: string | null = null;
@@ -110,14 +122,22 @@ export async function POST(req: NextRequest) {
         }
 
         if (targetAccount && targetCalendar) {
+          calAccountKey = targetAccount;
+          calCalendarId = targetCalendar;
+
           const description = [
             `Booking with ${booking.guestName} (${booking.guestEmail})`,
             booking.notes ? `\nNote: ${booking.notes}` : "",
             `\nBooked via SlotIt`,
+            manageUrl ? `\nManage: ${manageUrl}` : "",
           ].join("");
 
+          console.log(
+            `[Calendar] Creating event on brand=${calBrand} account=${targetAccount} calendar=${targetCalendar}`,
+          );
+
           const eventResult = await createCalendarEvent(hostUid, {
-            brandId,
+            brandId: calBrand,
             accountKey: targetAccount,
             calendarId: targetCalendar,
             title: `${meetingName} — ${booking.guestName}`,
@@ -130,17 +150,21 @@ export async function POST(req: NextRequest) {
             notifyAttendees: true,
           });
 
-          meetLink = eventResult?.meeting?.meetLink
-            || eventResult?.meeting?.conferenceUrl
-            || eventResult?.meeting?.hangoutLink
-            || null;
+          console.log("[Calendar] Event result:", JSON.stringify(eventResult));
+
+          meetLink =
+            eventResult?.meeting?.meetLink ||
+            eventResult?.meeting?.conferenceUrl ||
+            eventResult?.meeting?.hangoutLink ||
+            null;
           googleEventId = eventResult?.eventId || null;
           calendarCreated = true;
         }
+      } else {
+        console.log("[Calendar] No connected calendar found across any brand");
       }
     } catch (err) {
       console.error("Calendar integration error:", err);
-      // Continue — calendar is optional
     }
 
     // ─── 5. EMAIL NOTIFICATIONS ───────────────────────────────────
@@ -161,20 +185,26 @@ export async function POST(req: NextRequest) {
       meetLink: meetLink || undefined,
       location: locationLabel,
       notes: (booking.notes as string) || undefined,
-      bookingUrl: `slotitnow.com/${brandId}`,
+      bookingUrl: `slotitnow.com/${bookingBrandId || ""}`,
+      manageUrl,
     };
 
+    // Search ALL user brands to find which one has Gmail connected
     try {
-      const gmailStatus = await getGmailStatus(hostUid, brandId);
+      const gmailResult = await findConnectedGmail(hostUid, bookingBrandId);
 
-      if (gmailStatus.connected) {
+      if (gmailResult) {
+        const { brandId: gmailBrand } = gmailResult;
+
+        console.log(`[Gmail] Sending emails via brand=${gmailBrand}`);
+
         // Send confirmation to guest
         const guestEmail = isNowMode
           ? nowModeGuestEmail(emailData)
           : guestConfirmationEmail(emailData);
 
         await sendGmail(hostUid, {
-          brandId,
+          brandId: gmailBrand,
           to: booking.guestEmail as string,
           subject: guestEmail.subject,
           html: guestEmail.html,
@@ -184,17 +214,19 @@ export async function POST(req: NextRequest) {
         // Send notification to host
         const hostEmail = hostNotificationEmail(emailData);
         await sendGmail(hostUid, {
-          brandId,
+          brandId: gmailBrand,
           to: host.email as string,
           subject: hostEmail.subject,
           html: hostEmail.html,
         });
 
         emailSent = true;
+        console.log("[Gmail] Both emails sent successfully");
+      } else {
+        console.log("[Gmail] No connected Gmail found across any brand");
       }
     } catch (err) {
       console.error("Email integration error:", err);
-      // Continue — email is optional
     }
 
     // ─── 6. UPDATE BOOKING ────────────────────────────────────────
@@ -204,6 +236,9 @@ export async function POST(req: NextRequest) {
     if (calendarCreated) {
       updateData.calendarSynced = true;
       updateData.calendarSyncedAt = new Date();
+      if (calendarBrandId) updateData.calendarBrandId = calendarBrandId;
+      if (calAccountKey) updateData.calendarAccountKey = calAccountKey;
+      if (calCalendarId) updateData.calendarId = calCalendarId;
     }
     if (emailSent) {
       updateData.emailSent = true;
@@ -223,9 +258,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     console.error("Booking confirm error:", err);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
