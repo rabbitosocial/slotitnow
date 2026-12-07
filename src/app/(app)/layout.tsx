@@ -18,6 +18,7 @@ import {
   Menu,
   X,
   Store,
+  Brush,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -25,6 +26,7 @@ const sidebarItems = [
   { href: "/overview", label: "Overview", icon: LayoutDashboard },
   { href: "/events", label: "Meeting Types", icon: Sparkles },
   { href: "/calendar", label: "Calendar", icon: Calendar },
+  { href: "/brand", label: "Brand", icon: Brush },
   { href: "/apps", label: "App Store", icon: Store },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/billing", label: "Billing", icon: CreditCard },
