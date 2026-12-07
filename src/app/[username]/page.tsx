@@ -117,9 +117,11 @@ function talkNowStart(): Date {
 }
 
 interface Slot { start: Date; end: Date; label: string; }
+interface BusyInterval { start: Date; end: Date; }
 
 function openSlots(
   date: Date, et: EventType, avail: AvailabilityRule[], bookings: Booking[],
+  busyTimes: BusyInterval[] = [],
 ): Slot[] {
   const rule = avail.find((r) => r.dayOfWeek === date.getDay() && r.enabled);
   if (!rule) return [];
@@ -144,7 +146,11 @@ function openSlots(
       const be = addMinutes(b.endTime.toDate(), bufA);
       return isBefore(cursor, be) && isAfter(end, bs);
     });
-    if (!past && !conflict) slots.push({ start: cursor, end, label: fmtTime(cursor) });
+    // Also check Google Calendar busy times
+    const calBusy = busyTimes.some((bt) =>
+      isBefore(cursor, bt.end) && isAfter(end, bt.start)
+    );
+    if (!past && !conflict && !calBusy) slots.push({ start: cursor, end, label: fmtTime(cursor) });
     cursor = addMinutes(cursor, step);
   }
   return slots;
@@ -187,6 +193,7 @@ function Inner() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [notFound, setNotFound] = useState(false);
   const [brandId, setBrandId] = useState<string | null>(null);
+  const [busyTimes, setBusyTimes] = useState<BusyInterval[]>([]);
 
   /* ---- ui ---- */
   const [step, setStep] = useState<Step>("pick");
@@ -250,6 +257,27 @@ function Inner() {
         const bks = bkSnap.docs.map((x) => ({ id: x.id, ...x.data() }) as Booking);
         setBookings(bks);
 
+        // Fetch Google Calendar busy times so we block occupied slots
+        const resolvedBrand = mb || profile.brandId || null;
+        let calBusy: BusyInterval[] = [];
+        if (resolvedBrand) {
+          try {
+            const now = new Date();
+            const timeMin = now.toISOString();
+            const timeMax = addDays(now, 60).toISOString();
+            const busyRes = await fetch(
+              `/api/calendar/busy?hostUid=${encodeURIComponent(profile.uid)}&brandId=${encodeURIComponent(resolvedBrand)}&timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}`,
+            );
+            if (busyRes.ok) {
+              const { busy } = (await busyRes.json()) as { busy: Array<{ start: string; end: string }> };
+              calBusy = busy.map((b) => ({ start: new Date(b.start), end: new Date(b.end) }));
+              setBusyTimes(calBusy);
+            }
+          } catch (e) {
+            console.warn("Failed to fetch calendar busy times:", e);
+          }
+        }
+
         // Default duration
         const durations = [...new Set(ets.map((e) => e.duration))].sort((a, b) => a - b);
         const defDur = durations.length > 0 ? durations[Math.floor(durations.length / 2)] : null;
@@ -278,7 +306,7 @@ function Inner() {
         if (!firstDay && activeEt) {
           for (let i = 0; i < 60; i++) {
             const c = addDays(today, i);
-            if (openSlots(c, activeEt, rules, bks).length > 0) { firstDay = c; break; }
+            if (openSlots(c, activeEt, rules, bks, calBusy).length > 0) { firstDay = c; break; }
           }
         }
         if (!firstDay) firstDay = today;
@@ -288,7 +316,7 @@ function Inner() {
 
         // Restore slot from URL
         if (pDate && pTime && activeEt && firstDay) {
-          const slots = openSlots(firstDay, activeEt, rules, bks);
+          const slots = openSlots(firstDay, activeEt, rules, bks, calBusy);
           const [tH, tM] = pTime.split(":").map(Number);
           const match = slots.find((s) => s.start.getHours() === tH && s.start.getMinutes() === tM);
           if (match) { setSelSlot(match); setStep("details"); }
@@ -316,21 +344,24 @@ function Inner() {
     const rs = setMinutes(setHours(startOfDay(now), sH), sM);
     const re = setMinutes(setHours(startOfDay(now), eH), eM);
     if (isBefore(now, rs) || isAfter(now, re)) return false;
-    return !bookings.some((b) => b.status !== "cancelled" && isAfter(now, b.startTime.toDate()) && isBefore(now, b.endTime.toDate()));
-  }, [avail, bookings]);
+    if (bookings.some((b) => b.status !== "cancelled" && isAfter(now, b.startTime.toDate()) && isBefore(now, b.endTime.toDate()))) return false;
+    // Also check calendar busy times
+    if (busyTimes.some((bt) => isAfter(now, bt.start) && isBefore(now, bt.end))) return false;
+    return true;
+  }, [avail, bookings, busyTimes]);
 
   const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
 
   const hasOpen = useCallback((d: Date) => {
     if (isBefore(startOfDay(d), startOfDay(new Date()))) return false;
     if (!selEt) return false;
-    return openSlots(d, selEt, avail, bookings).length > 0;
-  }, [selEt, avail, bookings]);
+    return openSlots(d, selEt, avail, bookings, busyTimes).length > 0;
+  }, [selEt, avail, bookings, busyTimes]);
 
   const slots = useMemo(() => {
     if (!selDate || !selEt) return [];
-    return openSlots(selDate, selEt, avail, bookings);
-  }, [selDate, selEt, avail, bookings]);
+    return openSlots(selDate, selEt, avail, bookings, busyTimes);
+  }, [selDate, selEt, avail, bookings, busyTimes]);
 
   const morning = useMemo(() => slots.filter((s) => s.start.getHours() < 12), [slots]);
   const afternoon = useMemo(() => slots.filter((s) => s.start.getHours() >= 12 && s.start.getHours() < 17), [slots]);
@@ -343,11 +374,11 @@ function Inner() {
     for (let i = 0; i < 60; i++) {
       const c = addDays(today, i);
       if (selDate && isSameDay(c, selDate)) continue;
-      const s = openSlots(c, selEt, avail, bookings);
+      const s = openSlots(c, selEt, avail, bookings, busyTimes);
       if (s.length > 0) return { date: c, label: format(c, "EEEE, MMM d") };
     }
     return null;
-  }, [selEt, selDate, avail, bookings, slots]);
+  }, [selEt, selDate, avail, bookings, busyTimes, slots]);
 
   const monthLabel = useMemo(() => {
     const f = dates[0]; const l = dates[6];
