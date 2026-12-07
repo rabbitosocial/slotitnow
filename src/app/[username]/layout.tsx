@@ -45,23 +45,27 @@ export async function generateMetadata({
   }
 
   const title = `Book a time with ${displayName}`;
-  const description = bio
-    ? `${bio} — Book the next open slot with ${displayName} on SlotIt.`
-    : `Book the next open slot with ${displayName}. Right now.`;
+  const metaDescription = bio
+    ? `${bio}. Book the next open slot with ${displayName} on SlotIt. See their real-time availability, pick a time, and start talking in minutes.`
+    : `Book the next open slot with ${displayName} on SlotIt. See their real-time availability, pick a time that works, and start talking in minutes.`;
+  const ogDescription = bio
+    ? `${bio}. Book a time with ${displayName} on SlotIt. See open slots and schedule instantly.`
+    : `See ${displayName}'s real-time availability on SlotIt. Pick an open slot and book a meeting in minutes, no back-and-forth.`;
 
   return {
     title,
-    description,
+    description: metaDescription,
     openGraph: {
       title,
-      description,
+      description: ogDescription,
+      siteName: "SlotIt",
       type: "profile",
       url: `https://slotitnow.com/${username}`,
     },
     twitter: {
       card: "summary_large_image",
       title,
-      description,
+      description: ogDescription,
     },
   };
 }

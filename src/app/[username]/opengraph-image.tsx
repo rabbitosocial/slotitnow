@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { adminDb } from "@/lib/firebase-admin";
 
-export const alt = "Book a time";
+export const alt = "Book a time. See open slots and schedule instantly on SlotIt";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
