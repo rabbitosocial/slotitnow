@@ -195,6 +195,7 @@ function Inner() {
   const [brand, setBrand] = useState<{
     name?: string; logo?: string;
     primaryColor?: string; secondaryColor?: string; accentColor?: string;
+    signatureName?: string; signatureTitle?: string;
   } | null>(null);
 
   /* ---- ui ---- */
@@ -253,6 +254,8 @@ function Inner() {
                   primaryColor: data.primaryColor || undefined,
                   secondaryColor: data.secondaryColor || undefined,
                   accentColor: data.accentColor || undefined,
+                  signatureName: data.signatureName || undefined,
+                  signatureTitle: data.signatureTitle || undefined,
                 });
               }
             })
@@ -644,25 +647,18 @@ function Inner() {
         )}
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 800, color: INK, fontFamily: "Inter, sans-serif", letterSpacing: "-0.02em" }}>
-            {host.displayName || host.username}
+            {brand?.signatureName || host.displayName || host.username}
           </h1>
-          {brand?.name && (
+          {brand?.signatureTitle && (
+            <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
+              {brand.signatureTitle}{brand?.name ? `, ${brand.name}` : ""}
+            </p>
+          )}
+          {!brand?.signatureTitle && brand?.name && (
             <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
               {brand.name}
             </p>
           )}
-          {(() => {
-            const resolvedBio = (() => {
-              // If a brand is active and has a designation, show "Designation, BrandName"
-              const desig = brandId && host.brandDesignations?.[brandId];
-              if (desig && brand?.name) return `${desig}, ${brand.name}`;
-              if (desig) return desig;
-              return host.bio;
-            })();
-            return resolvedBio ? (
-              <p style={{ fontSize: 15, color: SECONDARY, fontFamily: "Inter, sans-serif", marginTop: 2 }}>{resolvedBio}</p>
-            ) : null;
-          })()}
         </div>
       </div>
     </div>

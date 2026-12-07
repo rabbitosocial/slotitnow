@@ -47,11 +47,19 @@ export async function generateMetadata({
       try {
         const brandRes = await fetch(`https://brand-687531867017.northamerica-northeast1.run.app?brandId=${encodeURIComponent(resolvedBrand)}`);
         if (brandRes.ok) {
-          const brandData = (await brandRes.json()) as { name?: string; slogan?: string };
+          const brandData = (await brandRes.json()) as { name?: string; slogan?: string; signatureName?: string; signatureTitle?: string };
+          // Use signatureName from brand as the person's display name
+          if (brandData.signatureName) {
+            displayName = brandData.signatureName;
+          }
+          // Append brand name if different from displayName
           if (brandData.name && brandData.name !== displayName && brandData.name !== resolvedBrand) {
             displayName = `${displayName} — ${brandData.name}`;
           }
-          if (brandData.slogan && !bio) {
+          // Use signatureTitle or slogan as bio fallback
+          if (brandData.signatureTitle && !bio) {
+            bio = brandData.name ? `${brandData.signatureTitle}, ${brandData.name}` : brandData.signatureTitle;
+          } else if (brandData.slogan && !bio) {
             bio = brandData.slogan;
           }
         }
