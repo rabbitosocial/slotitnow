@@ -46,12 +46,15 @@ export async function crmFetch<T = unknown>(
 ): Promise<T> {
   const client = await getIdTokenClient();
   const authHeaders = await client.getRequestHeaders();
+  const authObj: Record<string, string> = authHeaders instanceof Headers
+    ? Object.fromEntries(authHeaders.entries())
+    : authHeaders as Record<string, string>;
   const url = `${CRM_BASE}${path}`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-On-Behalf-Of": hostUid,
-    ...authHeaders,
+    ...authObj,
   };
 
   const res = await fetch(url, {
