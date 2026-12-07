@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
+import { useUserBrands } from "@/lib/hooks/use-brand";
 import {
   Loader2,
   Copy,
@@ -297,6 +298,7 @@ export default function SettingsPage() {
     setTimezone(profile.timezone || "");
   }
 
+  const { brands: userBlogs } = useUserBrands();
   const bookingSlug = profile?.brandId || profile?.username || "";
   const formatFn = timeFormat === "12" ? formatTime12 : formatTime24;
   const activeEventCount = eventTypes.filter((et) => et.active).length;
@@ -679,7 +681,7 @@ export default function SettingsPage() {
       </Link>
 
       {/* ── BOOKING PAGES ── */}
-      {profile?.brands && profile.brands.length > 0 && (
+      {userBlogs.length > 0 && (
         <div className="bg-card border border-border rounded-xl p-6 mt-5">
           <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
             <div className="sm:w-48 shrink-0">
@@ -694,12 +696,12 @@ export default function SettingsPage() {
             </div>
 
             <div className="flex-1 space-y-2">
-              {[...profile.brands]
+              {[...userBlogs]
                 .sort((a, b) =>
-                  a === profile.brandId ? -1 : b === profile.brandId ? 1 : 0
+                  a.slug === profile?.brandId ? -1 : b.slug === profile?.brandId ? 1 : a.displayName.localeCompare(b.displayName)
                 )
-                .map((brandId) => {
-                  const isDefault = brandId === profile.brandId;
+                .map(({ slug: brandId, displayName }) => {
+                  const isDefault = brandId === profile?.brandId;
                   return (
                     <div
                       key={brandId}

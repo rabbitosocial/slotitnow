@@ -26,6 +26,7 @@ import {
   useAppStatus,
   type CalendarAccountWithBrand,
 } from "@/lib/hooks/use-app-status";
+import { useUserBrands } from "@/lib/hooks/use-brand";
 import {
   getCalendarMappings,
   setCalendarMapping,
@@ -108,21 +109,21 @@ export default function AppDetailClient({
   const calAccounts = status.calendarAccounts;
   const gmailAccounts = status.gmailAccounts;
 
-  // All brands the user has — merge profile + calendar-account brands
+  // All brands the user has — CRM-linked brands (source of truth from usersblogs)
+  const { brands: userBlogs } = useUserBrands();
   const userBrandIds = useMemo(() => {
     const set = new Set<string>();
     if (profile?.brandId) set.add(profile.brandId);
-    if (profile?.brands) {
-      for (const b of profile.brands) {
-        if (b) set.add(b);
-      }
+    // CRM-linked brands from usersblogs collection
+    for (const blog of userBlogs) {
+      if (blog.slug) set.add(blog.slug);
     }
-    // Also include brands from connected calendar accounts (CRM source of truth)
+    // Also include brands from connected calendar accounts
     for (const acc of calAccounts) {
       if (acc.brandId) set.add(acc.brandId);
     }
     return Array.from(set);
-  }, [profile?.brandId, profile?.brands, calAccounts]);
+  }, [profile?.brandId, userBlogs, calAccounts]);
 
   // Brands that don't yet have a Gmail account connected
   const unconnectedGmailBrands = useMemo(() => {

@@ -103,20 +103,32 @@ export interface CalendarEventResult {
 // ─── Brand resolution ─────────────────────────────────────────────
 
 /**
- * Get all brand IDs for a user from their Firestore profile.
- * Returns deduplicated list: [profile.brandId, ...profile.brands].
+ * Get all brand IDs for a user from their CRM-linked brands.
+ * Reads from usersblogs collection (source of truth) instead of users.brands
+ * which can contain stale/unlinked entries.
+ * Returns deduplicated list: [profile.brandId, ...usersblogs keys].
  */
 export async function getUserBrandIds(hostUid: string): Promise<string[]> {
-  const userDoc = await adminDb.collection("users").doc(hostUid).get();
-  if (!userDoc.exists) return [];
-  const data = userDoc.data()!;
   const set = new Set<string>();
-  if (data.brandId) set.add(data.brandId);
-  if (Array.isArray(data.brands)) {
-    for (const b of data.brands) {
-      if (b) set.add(b);
+
+  // Primary brand from user profile
+  const userDoc = await adminDb.collection("users").doc(hostUid).get();
+  if (userDoc.exists) {
+    const data = userDoc.data()!;
+    if (data.brandId) set.add(data.brandId);
+  }
+
+  // CRM-linked brands from usersblogs collection (source of truth)
+  const usersblogsDoc = await adminDb.collection("usersblogs").doc(hostUid).get();
+  if (usersblogsDoc.exists) {
+    const data = usersblogsDoc.data();
+    if (data?.blogs && typeof data.blogs === "object") {
+      for (const slug of Object.keys(data.blogs)) {
+        if (slug) set.add(slug);
+      }
     }
   }
+
   return Array.from(set);
 }
 

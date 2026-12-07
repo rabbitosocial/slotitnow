@@ -2,6 +2,7 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
+import { useUserBrands } from "@/lib/hooks/use-brand";
 import {
   getGoogleCalendarStatus,
   type GoogleCalendarStatus,
@@ -41,16 +42,16 @@ export interface AppStatus {
  */
 function useBrandIds(): string[] {
   const { profile } = useAuth();
+  const { brands: userBlogs } = useUserBrands();
   return useMemo(() => {
     const set = new Set<string>();
     if (profile?.brandId) set.add(profile.brandId);
-    if (profile?.brands) {
-      for (const b of profile.brands) {
-        if (b) set.add(b);
-      }
+    // CRM-linked brands from usersblogs collection (source of truth)
+    for (const blog of userBlogs) {
+      if (blog.slug) set.add(blog.slug);
     }
     return Array.from(set);
-  }, [profile?.brandId, profile?.brands]);
+  }, [profile?.brandId, userBlogs]);
 }
 
 /**
