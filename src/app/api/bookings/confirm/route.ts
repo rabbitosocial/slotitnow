@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
 
           const result = await createMeeting(hostUid, {
             brandId: calendarBrandId,
-            title: `${meetingName} — ${booking.guestName}`,
+            title: `Meet ${booking.guestName} x ${hostName}`,
             startTime: startTime.toISOString(),
             endTime: endTime.toISOString(),
             timezone: hostTz,
