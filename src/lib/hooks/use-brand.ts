@@ -1,18 +1,32 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { fetchBrandData, saveBrandData, type BrandData } from "@/lib/api/brand";
+import {
+  fetchBrandData,
+  saveBrandData,
+  fetchUserBlogs,
+  type BrandData,
+  type UserBlog,
+} from "@/lib/api/brand";
 
-const STORAGE_PREFIX = "slotit-brand-";
+/* ─── localStorage helpers ─── */
+
+const BRAND_PREFIX = "slotit-brand-";
+const BLOGS_KEY = "slotit-user-blogs";
 
 function storageKey(brandId: string): string {
-  return `${STORAGE_PREFIX}${brandId}`;
+  return `${BRAND_PREFIX}${brandId}`;
 }
 
 interface StoredBrand {
   brandId: string;
   data: BrandData;
+  fetchedAt: number;
+}
+
+interface StoredBlogs {
+  blogs: UserBlog[];
   fetchedAt: number;
 }
 
@@ -33,9 +47,31 @@ function setStoredBrand(brandId: string, data: BrandData): void {
     const stored: StoredBrand = { brandId, data, fetchedAt: Date.now() };
     localStorage.setItem(storageKey(brandId), JSON.stringify(stored));
   } catch {
-    // localStorage full or unavailable — silent fail
+    // localStorage full or unavailable
   }
 }
+
+function getStoredBlogs(): UserBlog[] | null {
+  try {
+    const raw = localStorage.getItem(BLOGS_KEY);
+    if (!raw) return null;
+    const stored: StoredBlogs = JSON.parse(raw);
+    return stored.blogs;
+  } catch {
+    return null;
+  }
+}
+
+function setStoredBlogs(blogs: UserBlog[]): void {
+  try {
+    const stored: StoredBlogs = { blogs, fetchedAt: Date.now() };
+    localStorage.setItem(BLOGS_KEY, JSON.stringify(stored));
+  } catch {
+    // ignore
+  }
+}
+
+/* ─── useBrand: single brand editor ─── */
 
 export interface UseBrandReturn {
   brand: BrandData | null;
@@ -43,22 +79,17 @@ export interface UseBrandReturn {
   loading: boolean;
   saving: boolean;
   error: string | null;
-  /** true when brand was not found on the API (new brand) */
   isNew: boolean;
-  /** Update a field locally (does NOT call the API) */
   updateField: (field: string, value: unknown) => void;
-  /** Save current brand data to the API and update local storage */
   save: () => Promise<void>;
-  /** Re-fetch brand from the API and update local storage (the ONLY way to refresh) */
   refresh: () => Promise<void>;
 }
 
 /**
  * Local-first brand hook for a specific brandId.
  *
- * On first mount, fetches brand from the API and caches in
- * localStorage (keyed per brandId). All subsequent reads come from
- * local storage. Only refresh() re-fetches from the API.
+ * On first mount, checks localStorage. If not cached, makes ONE API call
+ * to fetch brand data, then caches. Only refresh() re-fetches.
  */
 export function useBrand(brandIdOverride?: string): UseBrandReturn {
   const { profile } = useAuth();
@@ -70,7 +101,6 @@ export function useBrand(brandIdOverride?: string): UseBrandReturn {
   const [error, setError] = useState<string | null>(null);
   const [isNew, setIsNew] = useState(false);
 
-  // Reset state when brandId changes
   useEffect(() => {
     if (!brandId) {
       setBrand(null);
@@ -80,7 +110,6 @@ export function useBrand(brandIdOverride?: string): UseBrandReturn {
       return;
     }
 
-    // Check localStorage first
     const cached = getStoredBrand(brandId);
     if (cached) {
       setBrand(cached);
@@ -90,7 +119,6 @@ export function useBrand(brandIdOverride?: string): UseBrandReturn {
       return;
     }
 
-    // No cache — fetch from API (this is the ONE api call per brand)
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -177,20 +205,76 @@ export function useBrand(brandIdOverride?: string): UseBrandReturn {
   return { brand, brandId, loading, saving, error, isNew, updateField, save, refresh };
 }
 
+/* ─── useUserBrands: all brands for the user ─── */
+
+export interface UseUserBrandsReturn {
+  brands: UserBlog[];
+  loading: boolean;
+  error: string | null;
+  /** Re-fetch brand list from the API and update local storage */
+  refresh: () => Promise<void>;
+}
+
 /**
- * Returns the list of all brand IDs from the user's profile.
- * Deduplicates brandId + brands[].
+ * Local-first hook for the user's brand list.
+ *
+ * Fetches from the guest API once, caches in localStorage.
+ * Only refresh() re-fetches. This is the source of truth for brand tabs.
  */
-export function useBrandIds(): string[] {
-  const { profile } = useAuth();
-  return useMemo(() => {
-    const set = new Set<string>();
-    if (profile?.brandId) set.add(profile.brandId);
-    if (profile?.brands) {
-      for (const b of profile.brands) {
-        if (b) set.add(b);
+export function useUserBrands(): UseUserBrandsReturn {
+  const { user } = useAuth();
+  const [brands, setBrands] = useState<UserBlog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      setBrands([]);
+      setLoading(false);
+      return;
+    }
+
+    const cached = getStoredBlogs();
+    if (cached) {
+      setBrands(cached);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+
+    async function load() {
+      try {
+        const blogs = await fetchUserBlogs();
+        if (cancelled) return;
+        setBrands(blogs);
+        setStoredBlogs(blogs);
+      } catch (err: unknown) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
-    return Array.from(set);
-  }, [profile?.brandId, profile?.brands]);
+
+    load();
+    return () => { cancelled = true; };
+  }, [user]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const blogs = await fetchUserBlogs();
+      setBrands(blogs);
+      setStoredBlogs(blogs);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { brands, loading, error, refresh };
 }

@@ -133,10 +133,11 @@ function ColorField({
 
 interface BrandEditorProps {
   brandId: string;
+  brandName?: string;
   isDefault?: boolean;
 }
 
-export default function BrandEditor({ brandId, isDefault }: BrandEditorProps) {
+export default function BrandEditor({ brandId, brandName, isDefault }: BrandEditorProps) {
   const {
     brand,
     loading,
@@ -226,7 +227,7 @@ export default function BrandEditor({ brandId, isDefault }: BrandEditorProps) {
       <div className="flex items-center justify-between mb-5">
         <div>
           <div className="flex items-center gap-2">
-            <p className="text-sm font-medium capitalize">{brandId}</p>
+            <p className="text-sm font-medium">{brandName || brandId}</p>
             {isDefault && (
               <span className="text-[10px] bg-primary/15 text-primary px-2 py-0.5 rounded-full font-medium">
                 Default
