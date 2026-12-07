@@ -11,7 +11,7 @@ import {
   type SlotInfo,
   type ToolbarProps,
 } from "react-big-calendar";
-import { format, parse, startOfWeek, getDay } from "date-fns";
+import { format, parse, startOfWeek, getDay, startOfDay } from "date-fns";
 import { enUS } from "date-fns/locale";
 import {
   ChevronLeft,
@@ -315,6 +315,9 @@ export default function CalendarPage() {
   // ---------------------------------------------------------------------------
   // Event style — calendar-colored (matches CRM)
   // ---------------------------------------------------------------------------
+  // Today at midnight — used to dim past events & days
+  const today = useMemo(() => startOfDay(new Date()), []);
+
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => {
       let bg: string;
@@ -323,6 +326,8 @@ export default function CalendarPage() {
       else if (event.calendarColor) bg = event.calendarColor;
       else if (event.source === "slotit") bg = "#E39C43";
       else bg = "#4285f4"; // Google blue default
+
+      const isPast = event.end < today;
 
       return {
         style: {
@@ -333,10 +338,26 @@ export default function CalendarPage() {
             event.source === "slotit" ? "2px solid #E39C43" : "none",
           fontSize: "0.8rem",
           cursor: "pointer",
+          opacity: isPast ? 0.4 : 1,
         },
       };
     },
-    [],
+    [today],
+  );
+
+  // Dim past day cells so upcoming days stand out
+  const dayPropGetter = useCallback(
+    (d: Date) => {
+      if (d < today) {
+        return {
+          style: {
+            backgroundColor: "rgba(0,0,0,0.15)",
+          },
+        };
+      }
+      return {};
+    },
+    [today],
   );
 
   const handleNavigate = useCallback(
@@ -591,6 +612,7 @@ export default function CalendarPage() {
           onSelectEvent={handleSelectEvent}
           selectable
           eventPropGetter={eventPropGetter}
+          dayPropGetter={dayPropGetter}
           views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
           popup
           components={calendarComponents}
