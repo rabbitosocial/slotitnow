@@ -638,11 +638,6 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Email Signature */}
-      <div className="mb-6">
-        <EmailSignature />
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Upcoming Schedule */}
         <div className="bg-card border border-border rounded-xl p-6">
@@ -751,6 +746,11 @@ export default function DashboardPage() {
                 </p>
               </div>
             </Link>
+          </div>
+
+          {/* Email Signature */}
+          <div className="mt-5 pt-5 border-t border-border">
+            <EmailSignature />
           </div>
         </div>
       </div>
