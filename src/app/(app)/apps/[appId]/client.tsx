@@ -125,6 +125,12 @@ export default function AppDetailClient({
     return Array.from(set);
   }, [profile?.brandId, userBlogs, calAccounts]);
 
+  // Brands that don't yet have a Google Calendar account connected
+  const unconnectedCalBrands = useMemo(() => {
+    const connectedBrands = new Set(calAccounts.map((a) => a.brandId));
+    return userBrandIds.filter((b) => !connectedBrands.has(b));
+  }, [userBrandIds, calAccounts]);
+
   // Brands that don't yet have a Gmail account connected
   const unconnectedGmailBrands = useMemo(() => {
     const connectedBrands = new Set(gmailAccounts.map((a) => a.brandId));
@@ -446,21 +452,53 @@ export default function AppDetailClient({
               );
             })}
 
-            {/* Bottom actions */}
-            <div className="flex items-center gap-3 flex-wrap">
-              <button
-                onClick={() => handleConnect()}
-                disabled={connecting}
-                className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
-              >
-                {connecting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+            {/* Bottom actions — add account under a specific brand */}
+            {unconnectedCalBrands.length > 0 && (
+              <div className="flex items-center gap-3 flex-wrap">
+                {unconnectedCalBrands.length === 1 ? (
+                  <button
+                    onClick={() => handleConnect(unconnectedCalBrands[0])}
+                    disabled={connecting}
+                    className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
+                  >
+                    {connecting ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <span className="text-lg leading-none">+</span>
+                    )}
+                    Add Google account ({unconnectedCalBrands[0]})
+                  </button>
                 ) : (
-                  <span className="text-lg leading-none">+</span>
+                  <>
+                    <select
+                      value={connectBrandId || unconnectedCalBrands[0]}
+                      onChange={(e) => setConnectBrandId(e.target.value)}
+                      className="text-sm bg-background border border-border rounded-lg px-3 py-2.5"
+                    >
+                      {unconnectedCalBrands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() =>
+                        handleConnect(connectBrandId || unconnectedCalBrands[0])
+                      }
+                      disabled={connecting}
+                      className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
+                    >
+                      {connecting ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <span className="text-lg leading-none">+</span>
+                      )}
+                      Add Google account
+                    </button>
+                  </>
                 )}
-                Add Google account
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -607,7 +645,20 @@ export default function AppDetailClient({
 
       {/* Connect button (when not connected) */}
       {!status.connected && !status.loading && (
-        <div className="mt-5">
+        <div className="mt-5 flex items-center gap-3 flex-wrap">
+          {userBrandIds.length > 1 && (
+            <select
+              value={connectBrandId || primaryBrandId}
+              onChange={(e) => setConnectBrandId(e.target.value)}
+              className="text-sm bg-background border border-border rounded-lg px-3 py-2.5"
+            >
+              {userBrandIds.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             onClick={() => handleConnect()}
             disabled={connecting}
