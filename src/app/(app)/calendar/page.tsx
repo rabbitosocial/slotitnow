@@ -105,7 +105,7 @@ export default function CalendarPage() {
   });
 
   // 2) Fetch CRM meetings (Google Calendar synced) across all brands via CRM API
-  const { data: crmMeetings = [], isLoading: loadingMeetings } = useQuery({
+  const { data: crmMeetings = [], isLoading: loadingMeetings, error: crmError } = useQuery({
     queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
     enabled: brandIds.length > 0,
     queryFn: async () => {
@@ -149,6 +149,18 @@ export default function CalendarPage() {
   // Only block on CRM meetings loading — bookings query may fail
   // (e.g. missing Firestore index) and shouldn't hold up the page
   const isLoading = loadingMeetings;
+
+  // Debug state
+  const debugInfo = {
+    brandIds,
+    crmMeetingsRaw: crmMeetings.length,
+    eventsTotal: 0, // filled after useMemo
+    loadingMeetings,
+    crmError: crmError ? String(crmError) : null,
+    profileUid: profile?.uid,
+    profileBrands: profile?.brands,
+    profileBrandId: profile?.brandId,
+  };
 
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
@@ -409,9 +421,29 @@ export default function CalendarPage() {
         </div>
       </div>
 
+      {/* Debug banner — shows data pipeline status */}
+      <div className="bg-yellow-900/80 text-yellow-100 text-xs font-mono p-2 rounded mb-2 whitespace-pre-wrap">
+        brands={JSON.stringify(brandIds)} | raw_crm={crmMeetings.length} | events={events.length} | loading={String(loadingMeetings)} | err={crmError ? String(crmError) : 'none'}
+        {events.length > 0 && ` | first=${events[0].title} @ ${events[0].start.toISOString()}`}
+        {events.length === 0 && crmMeetings.length === 0 && !loadingMeetings && ' | ⚠️ NO DATA from CRM API'}
+        {events.length === 0 && crmMeetings.length > 0 && ' | ⚠️ DATA LOADED but 0 events after parsing'}
+      </div>
+
+      {/* Fallback event list — always visible if events exist */}
+      {events.length > 0 && (
+        <details className="mb-2 text-xs">
+          <summary className="cursor-pointer text-muted-foreground">Show {events.length} events</summary>
+          <div className="max-h-32 overflow-auto mt-1 bg-muted/20 rounded p-2 font-mono">
+            {events.slice(0, 20).map(e => (
+              <div key={e.id}>{e.start.toLocaleDateString()} {e.start.toLocaleTimeString()} — {e.title} ({e.source})</div>
+            ))}
+          </div>
+        </details>
+      )}
+
       <div
         className="bg-card border border-border rounded-xl p-4 flex-1 min-h-0"
-        style={{ height: "calc(100vh - 10rem)" }}
+        style={{ height: "calc(100vh - 14rem)" }}
       >
         <Calendar
           localizer={localizer}
