@@ -12,10 +12,12 @@ import {
 import { APP_STORE, type AppDefinition } from "@/lib/app-store";
 import { useAllAppStatuses, type AppStatus } from "@/lib/hooks/use-app-status";
 import GoogleCalendarIcon from "@/components/icons/GoogleCalendarIcon";
+import GmailIcon from "@/components/icons/GmailIcon";
 
 /** Branded icon components for known apps */
 const APP_ICON_COMPONENTS: Record<string, React.ComponentType<{ size?: number }>> = {
   "google-calendar": GoogleCalendarIcon,
+  gmail: GmailIcon,
 };
 /** Fallback Lucide icons */
 const APP_LUCIDE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
