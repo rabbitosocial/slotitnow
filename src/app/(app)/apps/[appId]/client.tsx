@@ -2,7 +2,7 @@
 
 import { use, useState, useCallback, useEffect } from "react";
 import Link from "next/link";
-import Image from "next/image";
+
 import {
   ArrowLeft,
   Mail,
@@ -224,7 +224,7 @@ export default function AppDetailClient({
             className={`w-16 h-16 rounded-2xl ${app.iconBg} flex items-center justify-center shrink-0`}
           >
             {imageSrc ? (
-              <Image src={imageSrc} alt={app.name} width={36} height={36} />
+              <img src={imageSrc} alt={app.name} width={36} height={36} />
             ) : (
               <LucideIcon className={`w-8 h-8 ${app.iconColor}`} />
             )}

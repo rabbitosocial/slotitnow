@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import Image from "next/image";
+
 import {
   Mail,
   CheckCircle2,
@@ -47,7 +47,7 @@ function AppCard({
           className={`w-12 h-12 rounded-xl ${app.iconBg} flex items-center justify-center shrink-0`}
         >
           {imageSrc ? (
-            <Image src={imageSrc} alt={app.name} width={28} height={28} />
+            <img src={imageSrc} alt={app.name} width={28} height={28} />
           ) : (
             <LucideIcon className={`w-6 h-6 ${app.iconColor}`} />
           )}
