@@ -260,3 +260,63 @@ export async function sendGmail(
     { method: "POST", body: payload },
   );
 }
+
+// ─── Meetings API (POST/PUT/DELETE /v1/meetings) ──────────────────
+
+export interface MeetingResult {
+  meeting: Record<string, unknown>;
+  calendarEventId?: string;
+  meetLink?: string;
+}
+
+/**
+ * Create a meeting in the CRM store. When `calendar` is provided,
+ * also creates a Google Calendar event on the specified calendar.
+ */
+export async function createMeeting(
+  hostUid: string,
+  payload: {
+    brandId: string;
+    title: string;
+    startTime: string;
+    endTime?: string;
+    timezone?: string;
+    description?: string;
+    location?: string;
+    guestName?: string;
+    guestEmail?: string;
+    hostName?: string;
+    hostEmail?: string;
+    eventTypeName?: string;
+    source?: string;
+    calendar?: {
+      accountKey: string;
+      calendarId: string;
+      addMeet?: boolean;
+      conferenceUrl?: string;
+      attendees?: string[];
+      notifyAttendees?: boolean;
+    };
+  },
+) {
+  return crmFetch<MeetingResult>(hostUid, `/v1/meetings`, {
+    method: "POST",
+    body: payload,
+  });
+}
+
+/**
+ * Delete a meeting from the CRM store. If the meeting was linked to a
+ * Google Calendar event, the calendar event is also deleted.
+ */
+export async function deleteMeetingRecord(
+  hostUid: string,
+  meetingId: string,
+  brandId: string,
+) {
+  return crmFetch<{ ok: true }>(
+    hostUid,
+    `/v1/meetings/${encodeURIComponent(meetingId)}?brandId=${encodeURIComponent(brandId)}`,
+    { method: "DELETE" },
+  );
+}

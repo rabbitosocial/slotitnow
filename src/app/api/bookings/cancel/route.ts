@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
-import { deleteCalendarEvent, findConnectedGmail, sendGmail } from "@/lib/crm-server";
+import { deleteCalendarEvent, deleteMeetingRecord, findConnectedGmail, sendGmail } from "@/lib/crm-server";
 
 /**
  * POST /api/bookings/cancel
@@ -36,8 +36,17 @@ export async function POST(req: NextRequest) {
 
     const hostUid = booking.hostUid as string;
 
-    // Delete Google Calendar event if one was created
-    if (booking.googleEventId && booking.calendarBrandId && booking.calendarAccountKey && booking.calendarId) {
+    // Delete meeting + Google Calendar event
+    if (booking.crmMeetingId && booking.calendarBrandId) {
+      // New path: DELETE /v1/meetings/{id} handles both meeting + calendar event
+      try {
+        await deleteMeetingRecord(hostUid, booking.crmMeetingId as string, booking.calendarBrandId as string);
+        console.log("[Cancel] Meeting + calendar event deleted via meetings API");
+      } catch (err) {
+        console.error("[Cancel] Failed to delete meeting:", err);
+      }
+    } else if (booking.googleEventId && booking.calendarBrandId && booking.calendarAccountKey && booking.calendarId) {
+      // Legacy fallback for bookings created before the meetings API
       try {
         await deleteCalendarEvent(hostUid, {
           brandId: booking.calendarBrandId as string,
@@ -45,7 +54,7 @@ export async function POST(req: NextRequest) {
           calendarId: booking.calendarId as string,
           eventId: booking.googleEventId as string,
         });
-        console.log("[Cancel] Calendar event deleted");
+        console.log("[Cancel] Calendar event deleted (legacy path)");
       } catch (err) {
         console.error("[Cancel] Failed to delete calendar event:", err);
       }

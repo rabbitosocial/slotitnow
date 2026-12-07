@@ -3,7 +3,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import {
   findConnectedCalendar,
   findConnectedGmail,
-  createCalendarEvent,
+  createMeeting,
   sendGmail,
 } from "@/lib/crm-server";
 import {
@@ -89,6 +89,7 @@ export async function POST(req: NextRequest) {
 
     let meetLink: string | null = null;
     let googleEventId: string | null = null;
+    let crmMeetingId: string | null = null;
     let calendarCreated = false;
     let emailSent = false;
     let calendarBrandId: string | null = null;
@@ -153,31 +154,35 @@ export async function POST(req: NextRequest) {
           ].join("");
 
           console.log(
-            `[Calendar] Creating event on brand=${calendarBrandId} account=${calAccountKey} calendar=${calCalendarId}`,
+            `[Meeting] Creating via POST /v1/meetings brand=${calendarBrandId} account=${calAccountKey} calendar=${calCalendarId}`,
           );
 
-          const eventResult = await createCalendarEvent(hostUid, {
+          const result = await createMeeting(hostUid, {
             brandId: calendarBrandId,
-            accountKey: calAccountKey,
-            calendarId: calCalendarId,
             title: `${meetingName} — ${booking.guestName}`,
-            description,
-            start: startTime.toISOString(),
-            end: endTime.toISOString(),
+            startTime: startTime.toISOString(),
+            endTime: endTime.toISOString(),
             timezone: hostTz,
-            attendees: [booking.guestEmail],
-            addMeet: locationStr === "google_meet",
-            notifyAttendees: true,
+            description,
+            guestName: booking.guestName as string,
+            guestEmail: booking.guestEmail as string,
+            hostName,
+            hostEmail: host.email as string,
+            eventTypeName: eventType?.name || eventType?.title || undefined,
+            calendar: {
+              accountKey: calAccountKey,
+              calendarId: calCalendarId,
+              addMeet: locationStr === "google_meet",
+              attendees: [booking.guestEmail as string],
+              notifyAttendees: true,
+            },
           });
 
-          console.log("[Calendar] Event result:", JSON.stringify(eventResult));
+          console.log("[Meeting] Result:", JSON.stringify(result));
 
-          meetLink =
-            eventResult?.meeting?.meetLink ||
-            eventResult?.meeting?.conferenceUrl ||
-            eventResult?.meeting?.hangoutLink ||
-            null;
-          googleEventId = eventResult?.eventId || null;
+          meetLink = result?.meetLink || null;
+          googleEventId = result?.calendarEventId || null;
+          crmMeetingId = (result?.meeting as Record<string, unknown>)?.meetingId as string || null;
           calendarCreated = true;
       }
     } catch (err) {
@@ -256,6 +261,7 @@ export async function POST(req: NextRequest) {
       if (calendarBrandId) updateData.calendarBrandId = calendarBrandId;
       if (calAccountKey) updateData.calendarAccountKey = calAccountKey;
       if (calCalendarId) updateData.calendarId = calCalendarId;
+      if (crmMeetingId) updateData.crmMeetingId = crmMeetingId;
     }
     if (emailSent) {
       updateData.emailSent = true;
