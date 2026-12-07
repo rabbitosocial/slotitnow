@@ -58,8 +58,8 @@ export async function fetchUserBlogs(): Promise<UserBlog[]> {
     throw new Error(`Guest API error ${res.status}`);
   }
   const json = await res.json();
-  // API returns { data: [...] } or just [...]
-  return json.data ?? json;
+  // API returns [...] directly or { data: [...] }
+  return Array.isArray(json) ? json : (json.data ?? []);
 }
 
 export async function saveBrandData(

@@ -49,72 +49,56 @@ function generateSignatureHtml(f: SignatureFields): string {
   if (f.logo) {
     rows.push(`
       <tr>
-        <td style="padding-bottom:8px;">
-          <img src="${f.logo}" alt="${f.brandName}" width="80" style="display:block;border:0;max-width:80px;height:auto;" />
+        <td style="padding-bottom:10px;">
+          <img src="${f.logo}" alt="${f.brandName}" width="60" style="display:block;border:0;max-width:60px;height:auto;" />
         </td>
       </tr>`);
   }
 
-  // Name row
+  // Name row (bold)
   if (f.fullName) {
     rows.push(`
       <tr>
-        <td style="font-size:16px;font-weight:bold;color:#1a1a1a;padding-bottom:2px;font-family:Arial,Helvetica,sans-serif;">
+        <td style="font-size:15px;font-weight:bold;color:#1a1a1a;padding-bottom:1px;font-family:Arial,Helvetica,sans-serif;">
           ${f.fullName}
         </td>
       </tr>`);
   }
 
-  // Title row
-  if (f.title) {
+  // Title + Brand name on same line (e.g. "Founder & CEO Rabbito")
+  const titleLine = [f.title, f.brandName].filter(Boolean).join(" ");
+  if (titleLine) {
     rows.push(`
       <tr>
-        <td style="font-size:13px;color:${color};padding-bottom:4px;font-family:Arial,Helvetica,sans-serif;">
-          ${f.title}
+        <td style="font-size:14px;color:#1a1a1a;padding-bottom:6px;font-family:Arial,Helvetica,sans-serif;">
+          ${titleLine}
         </td>
       </tr>`);
   }
 
-  // Brand name row (if different from title context)
-  if (f.brandName) {
-    rows.push(`
-      <tr>
-        <td style="font-size:13px;font-weight:bold;color:#1a1a1a;padding-bottom:2px;font-family:Arial,Helvetica,sans-serif;">
-          ${f.brandName}
-        </td>
-      </tr>`);
-  }
-
-  // Website row
+  // Website row (colored link, strip protocol for display)
   if (f.website) {
     const href = f.website.startsWith("http") ? f.website : `https://${f.website}`;
+    const display = f.website.replace(/^https?:\/\//, "");
     rows.push(`
       <tr>
         <td style="font-size:13px;padding-bottom:4px;font-family:Arial,Helvetica,sans-serif;">
-          <a href="${href}" style="color:${color};text-decoration:none;">${f.website}</a>
+          <a href="${href}" style="color:${color};text-decoration:none;">${display}</a>
         </td>
       </tr>`);
   }
 
-  // Slogan row
+  // Slogan row (colored, italic)
   if (f.slogan) {
     rows.push(`
       <tr>
-        <td style="font-size:12px;color:${color};font-style:italic;padding-bottom:6px;font-family:Arial,Helvetica,sans-serif;">
+        <td style="font-size:12px;color:${color};font-style:italic;padding-bottom:4px;font-family:Arial,Helvetica,sans-serif;">
           ${f.slogan}
         </td>
       </tr>`);
   }
 
-  // Divider
-  rows.push(`
-      <tr>
-        <td style="padding-bottom:8px;">
-          <table cellpadding="0" cellspacing="0" border="0"><tr><td style="border-top:1px solid #e5e5e5;width:200px;height:1px;font-size:1px;line-height:1px;">&nbsp;</td></tr></table>
-        </td>
-      </tr>`);
-
-  // Booking link row
+  // Booking link row (subtle divider above, only if link present)
   if (f.bookingLink) {
     const href = f.bookingLink.startsWith("http")
       ? f.bookingLink
@@ -122,8 +106,8 @@ function generateSignatureHtml(f: SignatureFields): string {
     const text = f.bookingText || "Book a time with me";
     rows.push(`
       <tr>
-        <td style="font-size:13px;font-family:Arial,Helvetica,sans-serif;">
-          <a href="${href}" style="color:${color};text-decoration:none;font-weight:bold;">📅 ${text}</a>
+        <td style="padding-top:6px;border-top:1px solid #e5e5e5;font-size:13px;font-family:Arial,Helvetica,sans-serif;">
+          <a href="${href}" style="color:${color};text-decoration:none;">📅 ${text}</a>
         </td>
       </tr>`);
   }
