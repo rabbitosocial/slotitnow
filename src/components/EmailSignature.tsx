@@ -206,9 +206,7 @@ function generateSignatureHtml(f: SignatureProfile): string {
     rows.push(`
       <tr>
         <td style="padding-top:4px;border-top:1px solid #e5e5e5;line-height:1.3;font-size:13px;font-family:Arial,Helvetica,sans-serif;">
-          <a href="${href}" style="color:${color};text-decoration:none;">
-            <img src="${SLOTIT_MARK}" alt="SlotIt" width="14" height="14" style="vertical-align:middle;border:0;margin-right:4px;" />${text}
-          </a>
+          <a href="${href}" style="color:${color};text-decoration:none;"><img src="${SLOTIT_MARK}" alt="SlotIt" width="14" height="14" style="display:inline;vertical-align:middle;border:0;margin-right:4px;" /><span style="vertical-align:middle;">${text}</span></a>
         </td>
       </tr>`);
   }
