@@ -16,7 +16,9 @@
 
 import { adminAuth, adminDb } from "./firebase-admin";
 
-const FIREBASE_API_KEY = process.env.NEXT_PUBLIC_FIREBASE_API_KEY || "AIzaSyCpe7CQr9pinlaI5dA2_Z_c6ZKUXdkT0Ms";
+// Token exchange must use the RABBITO project's API key (where users & CRM live),
+// not slotitnow's client key, so the ID token is valid for the CRM API.
+const CRM_FIREBASE_API_KEY = process.env.CRM_FIREBASE_API_KEY || "AIzaSyDkg2sgh5tS2kWw_rP5Hx4JOu6w0t9Ed3M";
 const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
 /**
@@ -26,7 +28,7 @@ const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 export async function getIdTokenForUser(uid: string): Promise<string> {
   const customToken = await adminAuth.createCustomToken(uid);
   const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${FIREBASE_API_KEY}`,
+    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${CRM_FIREBASE_API_KEY}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
