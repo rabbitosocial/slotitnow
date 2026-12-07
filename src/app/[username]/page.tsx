@@ -413,7 +413,7 @@ function Inner() {
     return `${format(f, "MMM yyyy")} / ${format(l, "MMM yyyy")}`;
   }, [dates]);
 
-  const firstName = host?.displayName.split(" ")[0] || "";
+  const firstName = (host?.displayName ?? "").split(" ")[0] || "";
   const etName = selEt ? cleanName(selEt.name as string) : "";
   const etLoc = selEt ? locLabel(selEt) : "Video";
 
@@ -629,22 +629,22 @@ function Inner() {
       <div className="flex items-center gap-4">
         {/* Brand logo takes priority over user avatar */}
         {brand?.logo ? (
-          <Image src={brand.logo} alt={brand.name || host.displayName} width={60} height={60}
+          <Image src={brand.logo} alt={brand.name || host.displayName || host.username} width={60} height={60}
             className="w-[60px] h-[60px] rounded-full object-contain shrink-0" style={{ border: `1.5px solid ${BORDER}`, background: "#fff" }} />
         ) : host.avatarUrl ? (
-          <Image src={host.avatarUrl} alt={host.displayName} width={60} height={60}
+          <Image src={host.avatarUrl} alt={host.displayName || host.username} width={60} height={60}
             className="w-[60px] h-[60px] rounded-full object-cover shrink-0" style={{ border: `1.5px solid ${BORDER}` }} />
         ) : (
           <div className="w-[60px] h-[60px] rounded-full flex items-center justify-center text-xl shrink-0"
             style={{ background: AVATAR_BG, color: "#5C4A1E", fontWeight: 800, fontFamily: "Inter, sans-serif" }}>
-            {initials(host.displayName)}
+            {initials(host.displayName || host.username || "")}
           </div>
         )}
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 800, color: INK, fontFamily: "Inter, sans-serif", letterSpacing: "-0.02em" }}>
-            {host.displayName}
+            {host.displayName || host.username}
           </h1>
-          {brand?.name && brand.name !== host.displayName && (
+          {brand?.name && brand.name !== (host.displayName || host.username) && (
             <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
               {brand.name}
             </p>
