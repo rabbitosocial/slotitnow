@@ -82,7 +82,8 @@ async function fetchProfile(token: string): Promise<UserProfile | null> {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) return null;
-    return (await res.json()) as UserProfile;
+    const data = await res.json();
+    return (data.profile || data) as UserProfile;
   } catch {
     return null;
   }
@@ -124,7 +125,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(authUser);
 
           // Fetch profile from meetings API
-          const p = await fetchProfile(token);
+          let p = await fetchProfile(token);
+          if (!p || !p.uid) {
+            p = await provisionDefaults(token, authUser.uid, authUser.email, authUser.displayName || "");
+          }
           setProfile(p);
         } else {
           // Token expired, try refresh
@@ -137,12 +141,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (retryRes.ok && retryData.success !== false) {
               const users = retryData.users || [retryData];
               const u = users[0] || retryData;
-              setUser({
+              const refreshedUser = {
                 uid: u.localId || u.uid || "",
                 email: u.email || "",
                 displayName: u.displayName || "",
-              });
-              const p = await fetchProfile(newToken);
+              };
+              setUser(refreshedUser);
+              let p = await fetchProfile(newToken);
+              if (!p || !p.uid) {
+                p = await provisionDefaults(newToken, refreshedUser.uid, refreshedUser.email, refreshedUser.displayName || "");
+              }
               setProfile(p);
             } else {
               clearTokens();
@@ -158,6 +166,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     init();
   }, []);
+
+  // Provision default profile + availability + meeting type for first-time users
+  async function provisionDefaults(token: string, uid: string, email: string, displayName: string) {
+    const now = new Date().toISOString();
+    const username = email.split("@")[0].toLowerCase().replace(/[^a-z0-9]/g, "");
+
+    // Create profile
+    const userProfile: UserProfile = {
+      uid,
+      email,
+      firstName: displayName?.split(" ")[0] || email.split("@")[0],
+      lastName: displayName?.split(" ").slice(1).join(" ") || "",
+      displayName: displayName || email.split("@")[0],
+      appName: "slotitnow.com",
+      username,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      plan: "free",
+      brandId: `slotitnow-${uid}`,
+      onboardingComplete: false,
+      createdAt: now as unknown as import("@/lib/types").Timestamp,
+      updatedAt: now as unknown as import("@/lib/types").Timestamp,
+    };
+
+    await fetch("/api/meetings/profile", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(userProfile),
+    });
+
+    // Create default availability (Mon-Fri 9-5) — single PUT replaces all rules
+    const rules = [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+      id: `day-${dayOfWeek}`,
+      dayOfWeek,
+      startTime: "09:00",
+      endTime: "17:00",
+      enabled: dayOfWeek >= 1 && dayOfWeek <= 5,
+    }));
+    await fetch("/api/meetings/availability", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ rules }),
+    });
+
+    // Create default 30-min meeting type
+    await fetch("/api/meetings/event-types", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        name: "30 Minute Meeting",
+        slug: "30min",
+        description: "A quick 30-minute meeting",
+        duration: 30,
+        bufferBefore: 0,
+        bufferAfter: 15,
+        color: "#E39C43",
+        location: "google_meet",
+        active: true,
+      }),
+    });
+
+    return userProfile;
+  }
 
   // Sign in
   async function signIn(email: string, password: string) {
@@ -181,7 +251,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
     setUser(authUser);
 
-    const p = await fetchProfile(data.idToken);
+    let p = await fetchProfile(data.idToken);
+    // Auto-provision profile + defaults for users who exist in auth but not in meetings
+    if (!p || !p.uid) {
+      p = await provisionDefaults(data.idToken, authUser.uid, authUser.email, authUser.displayName || "");
+    }
     setProfile(p);
   }
 
@@ -244,40 +318,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify(userProfile),
     });
 
-    // Create default availability (Mon-Fri 9-5)
-    const days = [1, 2, 3, 4, 5];
-    for (const dayOfWeek of days) {
-      await fetch("/api/meetings/availability", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${createData.idToken}`,
-        },
-        body: JSON.stringify({
-          id: `day-${dayOfWeek}`,
-          dayOfWeek,
-          startTime: "09:00",
-          endTime: "17:00",
-          enabled: true,
-        }),
-      });
-    }
-    for (const dayOfWeek of [0, 6]) {
-      await fetch("/api/meetings/availability", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${createData.idToken}`,
-        },
-        body: JSON.stringify({
-          id: `day-${dayOfWeek}`,
-          dayOfWeek,
-          startTime: "09:00",
-          endTime: "17:00",
-          enabled: false,
-        }),
-      });
-    }
+    // Create default availability (Mon-Fri 9-5) — single PUT replaces all rules
+    const availRules = [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({
+      id: `day-${dayOfWeek}`,
+      dayOfWeek,
+      startTime: "09:00",
+      endTime: "17:00",
+      enabled: dayOfWeek >= 1 && dayOfWeek <= 5,
+    }));
+    await fetch("/api/meetings/availability", {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${createData.idToken}`,
+      },
+      body: JSON.stringify({ rules: availRules }),
+    });
 
     // Create default meeting type
     await fetch("/api/meetings/event-types", {
@@ -287,7 +343,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         Authorization: `Bearer ${createData.idToken}`,
       },
       body: JSON.stringify({
-        id: "default-30",
         name: "30 Minute Meeting",
         slug: "30min",
         description: "A quick 30-minute meeting",
@@ -297,7 +352,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         color: "#E39C43",
         location: "google_meet",
         active: true,
-        createdAt: now,
       }),
     });
 

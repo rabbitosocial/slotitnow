@@ -10,7 +10,7 @@ import Image from "next/image";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, signIn } = useAuth();
+  const { user, loading, signIn } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -20,10 +20,10 @@ export default function LoginPage() {
   const [resetSent, setResetSent] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  // Redirect if already logged in
+  // Redirect if already logged in (only after auth finishes loading)
   useEffect(() => {
-    if (user) router.push("/overview");
-  }, [user, router]);
+    if (!loading && user) router.push("/overview");
+  }, [loading, user, router]);
 
   // Load reCAPTCHA on mount
   useEffect(() => {
