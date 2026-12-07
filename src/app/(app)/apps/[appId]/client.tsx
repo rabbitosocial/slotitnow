@@ -734,23 +734,34 @@ function EmailTemplateEditor({
     setDirty(true);
   }
 
-  return (
-    <div className="bg-card border border-border rounded-xl p-6 mt-5">
-      <div className="flex items-center gap-2 mb-1">
-        <Palette className="w-5 h-5 text-muted-foreground" />
-        <h3 className="text-lg font-semibold">Email Templates</h3>
-      </div>
-      <p className="text-sm text-muted-foreground mb-5">
-        Customize the look and content of booking emails.
-      </p>
+  const [open, setOpen] = useState(false);
 
-      <div className="space-y-5">
-        {/* Subject Lines */}
-        <div>
-          <h4 className="text-sm font-medium mb-3">Subject Lines</h4>
-          <div className="space-y-3">
+  return (
+    <div className="bg-card border border-border rounded-xl mt-5">
+      {/* Collapsed header — always visible */}
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-muted/30 transition rounded-xl"
+      >
+        <div className="flex items-center gap-2">
+          <Palette className="w-4 h-4 text-muted-foreground" />
+          <span className="text-sm font-semibold">Email Templates</span>
+          {dirty && <span className="w-1.5 h-1.5 rounded-full bg-primary" title="Unsaved changes" />}
+        </div>
+        <svg
+          className={`w-4 h-4 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+          fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {open && (
+        <div className="px-5 pb-5 space-y-4">
+          {/* Subject lines */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs text-muted-foreground mb-1">Guest confirmation</label>
+              <label className="block text-xs text-muted-foreground mb-1">Guest subject</label>
               <input
                 type="text"
                 value={draft.confirmationSubject || ""}
@@ -760,7 +771,7 @@ function EmailTemplateEditor({
               />
             </div>
             <div>
-              <label className="block text-xs text-muted-foreground mb-1">Host notification</label>
+              <label className="block text-xs text-muted-foreground mb-1">Host subject</label>
               <input
                 type="text"
                 value={draft.hostNotificationSubject || ""}
@@ -769,13 +780,9 @@ function EmailTemplateEditor({
                 className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
               />
             </div>
-            <p className="text-[11px] text-muted-foreground">{TEMPLATE_VARS_HELP}</p>
           </div>
-        </div>
 
-        {/* Greetings */}
-        <div>
-          <h4 className="text-sm font-medium mb-3">Greetings</h4>
+          {/* Headings */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-muted-foreground mb-1">Guest heading</label>
@@ -798,21 +805,17 @@ function EmailTemplateEditor({
               />
             </div>
           </div>
-        </div>
 
-        {/* Colors */}
-        <div>
-          <h4 className="text-sm font-medium mb-3">Colors</h4>
-          <div className="flex items-center gap-6">
+          {/* Colors + Footer — compact row */}
+          <div className="flex items-center gap-4 flex-wrap">
             <div className="flex items-center gap-2">
               <label className="text-xs text-muted-foreground">Accent</label>
               <input
                 type="color"
                 value={draft.accentColor || "#B47A26"}
                 onChange={(e) => update("accentColor", e.target.value)}
-                className="w-8 h-8 rounded-lg border border-border cursor-pointer p-0.5"
+                className="w-7 h-7 rounded border border-border cursor-pointer p-0.5"
               />
-              <span className="text-xs text-muted-foreground font-mono">{draft.accentColor || "#B47A26"}</span>
             </div>
             <div className="flex items-center gap-2">
               <label className="text-xs text-muted-foreground">Background</label>
@@ -820,59 +823,53 @@ function EmailTemplateEditor({
                 type="color"
                 value={draft.bgColor || "#FFF7E6"}
                 onChange={(e) => update("bgColor", e.target.value)}
-                className="w-8 h-8 rounded-lg border border-border cursor-pointer p-0.5"
+                className="w-7 h-7 rounded border border-border cursor-pointer p-0.5"
               />
-              <span className="text-xs text-muted-foreground font-mono">{draft.bgColor || "#FFF7E6"}</span>
             </div>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div>
-          <h4 className="text-sm font-medium mb-3">Footer</h4>
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs text-muted-foreground mb-1">Custom footer text</label>
+            <div className="flex-1 min-w-[140px]">
               <input
                 type="text"
                 value={draft.footerText || ""}
                 onChange={(e) => update("footerText", e.target.value)}
-                placeholder="e.g. © 2026 Your Company Name"
+                placeholder="Footer text"
                 className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 placeholder:text-muted-foreground/50"
               />
             </div>
+          </div>
+
+          {/* Branding toggle + actions */}
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-border">
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={draft.showRabbitoBranding !== false}
                 onChange={(e) => update("showRabbitoBranding", e.target.checked)}
-                className="accent-primary w-4 h-4"
+                className="accent-primary w-3.5 h-3.5"
               />
-              <span className="text-sm">Show &quot;Scheduled with SlotIt&quot; branding</span>
+              <span className="text-xs text-muted-foreground">Show &quot;Scheduled with SlotIt&quot;</span>
             </label>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={handleReset}
+                disabled={saving}
+                className="text-xs text-muted-foreground hover:text-foreground transition disabled:opacity-50"
+              >
+                Reset
+              </button>
+              <button
+                onClick={handleSave}
+                disabled={saving || !dirty}
+                className="flex items-center gap-1.5 text-xs font-medium bg-primary text-primary-foreground rounded-lg px-3 py-1.5 hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {saving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                Save
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Actions */}
-      <div className="flex items-center gap-3 mt-6 pt-4 border-t border-border">
-        <button
-          onClick={handleSave}
-          disabled={saving || !dirty}
-          className="flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground rounded-lg px-4 py-2 hover:opacity-90 transition disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-          Save
-        </button>
-        <button
-          onClick={handleReset}
-          disabled={saving}
-          className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground border border-border rounded-lg px-4 py-2 transition disabled:opacity-50"
-        >
-          <RotateCcw className="w-4 h-4" />
-          Reset to defaults
-        </button>
-      </div>
+          <p className="text-[10px] text-muted-foreground/60">{TEMPLATE_VARS_HELP}</p>
+        </div>
+      )}
     </div>
   );
 }
