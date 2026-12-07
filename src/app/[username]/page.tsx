@@ -643,32 +643,14 @@ function Inner() {
           </div>
         )}
         <div>
-          {(() => {
-            // Use brand name as primary when profile has no proper displayName
-            const hasRealName = host.displayName && host.displayName !== host.username;
-            const heading = hasRealName ? host.displayName : (brand?.name || host.displayName || host.username);
-            // Show brand name as subtitle only when heading is the user's real name
-            const showBrandSub = hasRealName && brand?.name && brand.name !== host.displayName;
-            // Show @username when brand name is used as heading
-            const showUserSub = !hasRealName && brand?.name;
-            return (
-              <>
-                <h1 style={{ fontSize: 22, fontWeight: 800, color: INK, fontFamily: "Inter, sans-serif", letterSpacing: "-0.02em" }}>
-                  {heading}
-                </h1>
-                {showBrandSub && (
-                  <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
-                    {brand!.name}
-                  </p>
-                )}
-                {showUserSub && (
-                  <p style={{ fontSize: 14, fontWeight: 500, color: HINT, fontFamily: "Inter, sans-serif" }}>
-                    @{host.username}
-                  </p>
-                )}
-              </>
-            );
-          })()}
+          <h1 style={{ fontSize: 22, fontWeight: 800, color: INK, fontFamily: "Inter, sans-serif", letterSpacing: "-0.02em" }}>
+            {host.displayName || host.username}
+          </h1>
+          {brand?.name && (
+            <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
+              {brand.name}
+            </p>
+          )}
           {(() => {
             const resolvedBio = (() => {
               // If a brand is active and has a designation, show "Designation, BrandName"
@@ -750,7 +732,7 @@ function Inner() {
               ) : null}
             </div>
           </div>
-          <Footer />
+          <Footer brand={brand} />
         </div>
       </div>
     );
@@ -863,7 +845,7 @@ function Inner() {
               </p>
             </div>
           </div>
-          <Footer />
+          <Footer brand={brand} />
         </div>
       </div>
     );
@@ -1049,7 +1031,7 @@ function Inner() {
             )}
           </div>
         </div>
-        <Footer />
+        <Footer brand={brand} />
       </div>
     </div>
   );
@@ -1098,23 +1080,38 @@ function Inner() {
 /*  Footer                                                             */
 /* ------------------------------------------------------------------ */
 
-function Footer() {
+function Footer({ brand }: { brand?: { name?: string; logo?: string } | null }) {
   return (
     <div className="text-center mt-6 mb-4">
-      <a href="https://slotitnow.com" className="inline-flex items-center gap-2 transition-colors"
+      <div className="inline-flex items-center gap-2 flex-wrap justify-center"
         style={{ fontSize: 14, color: HINT, fontFamily: "Inter, sans-serif" }}>
-        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 64 64" aria-label="SlotIt" className="shrink-0">
-          <rect x="8" y="12" width="48" height="44" rx="9" fill="none" stroke={INK} strokeWidth="3.5" />
-          <path d="M8 24 H56 M22 6 V16 M42 6 V16" stroke={INK} strokeWidth="3.5" strokeLinecap="round" fill="none" />
-          <rect x="16" y="29" width="32" height="6" rx="3" fill="none" stroke={INK} strokeWidth="2" opacity="0.4" />
-          <rect x="16" y="38" width="32" height="7" rx="3.5" fill={AMBER} />
-          <rect x="16" y="48" width="32" height="2" rx="1" fill={INK} opacity="0.4" />
-        </svg>
-        <span>Scheduled with{" "}
-          <span style={{ fontWeight: 700, color: INK }}>Slot</span>
-          <span style={{ fontWeight: 700, color: AMBER }}>It</span>
-        </span>
-      </a>
+        <a href="https://slotitnow.com" className="inline-flex items-center gap-2 transition-colors" style={{ color: HINT }}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 64 64" aria-label="SlotIt" className="shrink-0">
+            <rect x="8" y="12" width="48" height="44" rx="9" fill="none" stroke={INK} strokeWidth="3.5" />
+            <path d="M8 24 H56 M22 6 V16 M42 6 V16" stroke={INK} strokeWidth="3.5" strokeLinecap="round" fill="none" />
+            <rect x="16" y="29" width="32" height="6" rx="3" fill="none" stroke={INK} strokeWidth="2" opacity="0.4" />
+            <rect x="16" y="38" width="32" height="7" rx="3.5" fill={AMBER} />
+            <rect x="16" y="48" width="32" height="2" rx="1" fill={INK} opacity="0.4" />
+          </svg>
+          <span>Scheduled with{" "}
+            <span style={{ fontWeight: 700, color: INK }}>Slot</span>
+            <span style={{ fontWeight: 700, color: AMBER }}>It</span>
+          </span>
+        </a>
+        {brand?.name && (
+          <>
+            <span style={{ color: DISABLED_TEXT }}>·</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span>Powered by</span>
+              {brand.logo && (
+                <img src={brand.logo} alt={brand.name} width={18} height={18}
+                  className="rounded-full object-contain" style={{ border: `1px solid ${BORDER}` }} />
+              )}
+              <span style={{ fontWeight: 700, color: INK }}>{brand.name}</span>
+            </span>
+          </>
+        )}
+      </div>
     </div>
   );
 }
