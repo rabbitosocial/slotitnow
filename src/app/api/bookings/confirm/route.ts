@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
             `[Calendar] Creating event on brand=${calendarBrandId} account=${calAccountKey} calendar=${calCalendarId}`,
           );
 
-          const eventResult = await createCalendarEvent(hostUid, {
+          const eventResult = await createCalendarEvent({
             brandId: calendarBrandId,
             accountKey: calAccountKey,
             calendarId: calCalendarId,
@@ -220,7 +220,7 @@ export async function POST(req: NextRequest) {
           ? nowModeGuestEmail(emailData)
           : guestConfirmationEmail(emailData);
 
-        await sendGmail(hostUid, {
+        await sendGmail({
           brandId: gmailBrand,
           to: booking.guestEmail as string,
           subject: guestEmail.subject,
@@ -230,7 +230,7 @@ export async function POST(req: NextRequest) {
 
         // Send notification to host
         const hostEmail = hostNotificationEmail(emailData);
-        await sendGmail(hostUid, {
+        await sendGmail({
           brandId: gmailBrand,
           to: host.email as string,
           subject: hostEmail.subject,

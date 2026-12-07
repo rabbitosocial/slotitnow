@@ -1,69 +1,35 @@
 /**
- * Server-side helpers for calling the Rabbito CRM API on behalf of a host user.
+ * Server-side helpers for calling the Rabbito CRM API.
  *
- * The CRM verifies a Firebase ID token to authenticate requests.
- * When running server-side (e.g. from an API route after a guest books),
- * we don't have the host's browser session. Instead we:
- *
- *   1. Mint a Firebase custom token for the host UID via Admin SDK
- *   2. Exchange it for a real ID token via the Firebase Auth REST API
- *   3. Use that ID token for CRM API calls
+ * Authentication uses the CRM's X-API-KEY header (service-to-service),
+ * which the CRM firebaseAuth middleware accepts as an alternative to
+ * Firebase ID tokens. No custom token minting or exchange needed.
  *
  * IMPORTANT: Integrations (Calendar, Gmail) may be connected under ANY of
  * the user's brands, not necessarily the booking's brandId. We search all
  * brands from the user's Firestore profile to find connected integrations.
  */
 
-import { adminAuth, adminDb } from "./firebase-admin";
+import { adminDb } from "./firebase-admin";
 
-// Token exchange must use the RABBITO project's API key (where users & CRM live),
-// not slotitnow's client key, so the ID token is valid for the CRM API.
-const CRM_FIREBASE_API_KEY = process.env.CRM_FIREBASE_API_KEY!;
+const CRM_API_KEY = process.env.CRM_API_KEY!;
 const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
 /**
- * Get a fresh Firebase ID token for a given user UID.
- * Uses Admin SDK custom token → REST API exchange.
- */
-export async function getIdTokenForUser(uid: string): Promise<string> {
-  const customToken = await adminAuth.createCustomToken(uid);
-  const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=${CRM_FIREBASE_API_KEY}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
-    },
-  );
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Failed to exchange custom token: ${res.status} ${err}`);
-  }
-
-  const data = (await res.json()) as { idToken: string };
-  return data.idToken;
-}
-
-/**
- * Make an authenticated CRM API call on behalf of a host user.
+ * Make an authenticated CRM API call using the service API key.
  */
 export async function crmFetch<T = unknown>(
-  hostUid: string,
   path: string,
   options: { method?: string; body?: unknown } = {},
 ): Promise<T> {
-  const token = await getIdTokenForUser(hostUid);
   const url = `${CRM_BASE}${path}`;
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
-  };
 
   const res = await fetch(url, {
     method: options.method || "GET",
-    headers,
+    headers: {
+      "Content-Type": "application/json",
+      "X-API-KEY": CRM_API_KEY,
+    },
     body: options.body ? JSON.stringify(options.body) : undefined,
   });
 
@@ -144,7 +110,6 @@ export async function findConnectedCalendar(
   for (const brandId of brands) {
     try {
       const status = await crmFetch<CalendarStatusResult>(
-        hostUid,
         `/v1/integrations/google-calendar/status?brandId=${encodeURIComponent(brandId)}`,
       );
       if (status.accounts && status.accounts.length > 0) {
@@ -176,7 +141,6 @@ export async function findConnectedGmail(
   for (const brandId of brands) {
     try {
       const status = await crmFetch<GmailStatusResult>(
-        hostUid,
         `/v1/integrations/gmail/status?brandId=${encodeURIComponent(brandId)}`,
       );
       if (status.connected) {
@@ -193,13 +157,11 @@ export async function findConnectedGmail(
 
 export async function getCalendarStatus(hostUid: string, brandId: string) {
   return crmFetch<CalendarStatusResult>(
-    hostUid,
     `/v1/integrations/google-calendar/status?brandId=${encodeURIComponent(brandId)}`,
   );
 }
 
 export async function createCalendarEvent(
-  hostUid: string,
   payload: {
     brandId: string;
     accountKey: string;
@@ -215,14 +177,12 @@ export async function createCalendarEvent(
   },
 ) {
   return crmFetch<CalendarEventResult>(
-    hostUid,
     `/v1/integrations/google-calendar/events`,
     { method: "POST", body: payload },
   );
 }
 
 export async function deleteCalendarEvent(
-  hostUid: string,
   payload: {
     brandId: string;
     accountKey: string;
@@ -231,7 +191,6 @@ export async function deleteCalendarEvent(
   },
 ) {
   return crmFetch<{ ok: true }>(
-    hostUid,
     `/v1/integrations/google-calendar/events/delete`,
     { method: "POST", body: payload },
   );
@@ -239,13 +198,11 @@ export async function deleteCalendarEvent(
 
 export async function getGmailStatus(hostUid: string, brandId: string) {
   return crmFetch<GmailStatusResult>(
-    hostUid,
     `/v1/integrations/gmail/status?brandId=${encodeURIComponent(brandId)}`,
   );
 }
 
 export async function sendGmail(
-  hostUid: string,
   payload: {
     brandId: string;
     to: string;
@@ -255,7 +212,6 @@ export async function sendGmail(
   },
 ) {
   return crmFetch<{ messageId?: string; ok?: boolean }>(
-    hostUid,
     `/v1/integrations/gmail/send`,
     { method: "POST", body: payload },
   );
