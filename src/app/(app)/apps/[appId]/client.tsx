@@ -2,9 +2,9 @@
 
 import { use, useState, useCallback, useEffect } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowLeft,
-  Calendar,
   Mail,
   Store,
   CheckCircle2,
@@ -34,8 +34,11 @@ import {
 // Gmail actions
 import { getGmailAuthUrl, disconnectGmail } from "@/lib/api/gmail";
 
-const APP_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  "google-calendar": Calendar,
+/** Integration icons — SVG images for branded ones, Lucide fallback */
+const APP_IMAGE_ICONS: Record<string, string> = {
+  "google-calendar": "/integrations/google-calendar.svg",
+};
+const APP_LUCIDE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   gmail: Mail,
 };
 
@@ -95,7 +98,8 @@ export default function AppDetailClient({
     );
   }
 
-  const Icon = APP_ICONS[app.id] ?? Store;
+  const imageSrc = APP_IMAGE_ICONS[app.id];
+  const LucideIcon = APP_LUCIDE_ICONS[app.id] ?? Store;
 
   // ── Connect / Add account ──
   async function handleConnect() {
@@ -219,7 +223,11 @@ export default function AppDetailClient({
           <div
             className={`w-16 h-16 rounded-2xl ${app.iconBg} flex items-center justify-center shrink-0`}
           >
-            <Icon className={`w-8 h-8 ${app.iconColor}`} />
+            {imageSrc ? (
+              <Image src={imageSrc} alt={app.name} width={36} height={36} />
+            ) : (
+              <LucideIcon className={`w-8 h-8 ${app.iconColor}`} />
+            )}
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-3 flex-wrap">

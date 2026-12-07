@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import {
-  Calendar,
   Mail,
   CheckCircle2,
   Loader2,
@@ -12,9 +12,12 @@ import {
 import { APP_STORE, type AppDefinition } from "@/lib/app-store";
 import { useAllAppStatuses, type AppStatus } from "@/lib/hooks/use-app-status";
 
-/** Map app id → Lucide icon component */
-const APP_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  "google-calendar": Calendar,
+/** Branded SVG icons (served from /public/integrations/) */
+const APP_IMAGE_ICONS: Record<string, string> = {
+  "google-calendar": "/integrations/google-calendar.svg",
+};
+/** Fallback Lucide icons */
+const APP_LUCIDE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   gmail: Mail,
 };
 
@@ -31,7 +34,8 @@ function AppCard({
   app: AppDefinition;
   status: AppStatus;
 }) {
-  const Icon = APP_ICONS[app.id] ?? Store;
+  const imageSrc = APP_IMAGE_ICONS[app.id];
+  const LucideIcon = APP_LUCIDE_ICONS[app.id] ?? Store;
   return (
     <Link
       href={`/apps/${app.id}`}
@@ -42,7 +46,11 @@ function AppCard({
         <div
           className={`w-12 h-12 rounded-xl ${app.iconBg} flex items-center justify-center shrink-0`}
         >
-          <Icon className={`w-6 h-6 ${app.iconColor}`} />
+          {imageSrc ? (
+            <Image src={imageSrc} alt={app.name} width={28} height={28} />
+          ) : (
+            <LucideIcon className={`w-6 h-6 ${app.iconColor}`} />
+          )}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
