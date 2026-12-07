@@ -443,20 +443,7 @@ export default function AppDetailClient({
         </div>
       )}
 
-      {/* Features */}
-      <div className="bg-card border border-border rounded-xl p-6 mt-5">
-        <h3 className="text-lg font-semibold mb-4">What this app does</h3>
-        <ul className="space-y-3">
-          {app.features.map((feature) => (
-            <li key={feature} className="flex items-start gap-3">
-              <Check className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
-              <span className="text-sm text-muted-foreground">{feature}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {/* Booking Calendar Mapping */}
+      {/* Booking Calendar Mapping — right after account cards */}
       {app.provider === "google-calendar" &&
         status.connected &&
         calAccounts.length > 0 &&
@@ -486,6 +473,19 @@ export default function AppDetailClient({
             }}
           />
         )}
+
+      {/* Features */}
+      <div className="bg-card border border-border rounded-xl p-6 mt-5">
+        <h3 className="text-lg font-semibold mb-4">What this app does</h3>
+        <ul className="space-y-3">
+          {app.features.map((feature) => (
+            <li key={feature} className="flex items-start gap-3">
+              <Check className="w-4 h-4 text-green-500 mt-0.5 shrink-0" />
+              <span className="text-sm text-muted-foreground">{feature}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {/* CRM cross-link hint */}
       <div className="mt-5 px-1">
@@ -530,7 +530,10 @@ function BookingCalendarSection({
     for (const acc of calendarAccounts) {
       for (const cal of acc.calendars) {
         if (!cal.enabled) continue;
-        if (cal.accessRole !== "owner" && cal.accessRole !== "writer") continue;
+        // Include calendars that are writable (owner/writer) or where accessRole
+        // isn't set (treat as writable if enabled — CRM may not return accessRole)
+        const role = cal.accessRole;
+        if (role && role !== "owner" && role !== "writer") continue;
         const label = cal.primary
           ? `${acc.email} (primary)`
           : `${cal.summary || cal.displayName || cal.id} · ${acc.email}`;
