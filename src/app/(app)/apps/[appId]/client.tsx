@@ -82,7 +82,7 @@ export default function AppDetailClient({
   const [calendarMappings, setCalendarMappings] = useState<CalendarMappings>({});
   const [savingMapping, setSavingMapping] = useState<string | null>(null);
 
-  // All brands the user has
+  // All brands the user has — merge profile + calendar-account brands
   const userBrandIds = useMemo(() => {
     const set = new Set<string>();
     if (profile?.brandId) set.add(profile.brandId);
@@ -91,8 +91,12 @@ export default function AppDetailClient({
         if (b) set.add(b);
       }
     }
+    // Also include brands from connected calendar accounts (CRM source of truth)
+    for (const acc of calAccounts) {
+      if (acc.brandId) set.add(acc.brandId);
+    }
     return Array.from(set);
-  }, [profile?.brandId, profile?.brands]);
+  }, [profile?.brandId, profile?.brands, calAccounts]);
 
   // Fetch calendar mappings on mount
   useEffect(() => {
