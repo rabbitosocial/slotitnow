@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { connection } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 
 export const alt = "Book a time. See open slots and schedule instantly on SlotIt";
@@ -67,6 +68,7 @@ export default async function OgImage({
 }: {
   params: Promise<{ username: string }>;
 }) {
+  await connection(); // opt into dynamic rendering — Firestore Admin uses crypto.randomBytes
   const { username } = await params;
 
   // Look up user in Firestore (server-side via admin SDK)

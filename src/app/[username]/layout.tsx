@@ -1,15 +1,13 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
-
-// Firestore Admin SDK uses crypto.randomBytes which Next.js 16 blocks
-// during static prerendering. Force dynamic rendering for this route.
-export const dynamic = "force-dynamic";
 
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ username: string }>;
 }): Promise<Metadata> {
+  await connection(); // opt into dynamic rendering — Firestore Admin uses crypto.randomBytes
   const { username } = await params;
   const slug = username.toLowerCase();
 
