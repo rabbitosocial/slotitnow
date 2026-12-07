@@ -245,7 +245,11 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id),
     );
 
-    return [...slotitEvents, ...dedupedCrm];
+    // Hide cancelled / canceled events
+    const all = [...slotitEvents, ...dedupedCrm];
+    return all.filter(
+      (e) => e.status !== "cancelled" && e.status !== "canceled",
+    );
   }, [firestoreBookings, brandMeetings]);
 
   const eventPropGetter = useCallback(
