@@ -28,9 +28,20 @@ import {
   ExternalLink,
 } from "lucide-react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import type { Booking, EventType } from "@/lib/types";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
+
+const EmailSignature = dynamic(() => import("@/components/EmailSignature"), {
+  ssr: false,
+  loading: () => (
+    <div className="bg-card border border-border rounded-xl p-6 animate-pulse">
+      <div className="h-6 w-40 bg-muted rounded mb-4" />
+      <div className="h-32 bg-muted rounded" />
+    </div>
+  ),
+});
 
 // ---------------------------------------------------------------------------
 // Types
@@ -625,6 +636,11 @@ export default function DashboardPage() {
             {profile?.plan || "Free"}
           </p>
         </div>
+      </div>
+
+      {/* Email Signature */}
+      <div className="mb-6">
+        <EmailSignature />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
