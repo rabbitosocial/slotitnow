@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Calendar,
   dateFnsLocalizer,
@@ -68,7 +68,7 @@ function generateCrmEvents(): CalendarEvent[] {
   return events;
 }
 
-export default function TestRenderPage() {
+function TestRenderInner() {
   const [date, setDate] = useState(() => new Date(2026, 11, 6));
   const [view, setView] = useState<View>(Views.MONTH);
 
@@ -192,3 +192,12 @@ export default function TestRenderPage() {
     </div>
   );
 }
+
+export default function TestRenderPage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center py-16"><Loader2 className="w-6 h-6 animate-spin" /></div>}>
+      <TestRenderInner />
+    </Suspense>
+  );
+}
+

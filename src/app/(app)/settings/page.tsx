@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   doc,
@@ -27,11 +27,19 @@ import {
   CheckCircle2,
   ExternalLink as PreviewIcon,
   ShieldCheck,
+  Calendar,
+  Mail,
+  Unplug,
+  Link2,
 } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AvailabilityRule, EventType } from "@/lib/types";
+import { getGoogleCalendarAuthUrl, getGoogleCalendarStatus, disconnectGoogleCalendarAccount } from "@/lib/api/google-calendar";
+import { getGmailAuthUrl, getGmailStatus, disconnectGmail } from "@/lib/api/gmail";
+import type { GoogleCalendarStatus } from "@/lib/api/google-calendar";
+import type { GmailStatus } from "@/lib/api/gmail";
 
 const storage = getStorage(app);
 
@@ -188,6 +196,100 @@ export default function SettingsPage() {
       return snap.docs.map((d) => d.data() as EventType);
     },
   });
+
+  // Brand ID for integration queries
+  const primaryBrandId = profile?.brandId || profile?.brands?.[0] || "";
+
+  // Google Calendar integration status
+  const { data: calStatus, isLoading: loadingCal, refetch: refetchCal } = useQuery({
+    queryKey: ["gcal-status", primaryBrandId],
+    enabled: !!primaryBrandId,
+    queryFn: () => getGoogleCalendarStatus(primaryBrandId),
+    staleTime: 60_000,
+  });
+
+  // Gmail integration status
+  const { data: gmailStatus, isLoading: loadingGmail, refetch: refetchGmail } = useQuery({
+    queryKey: ["gmail-status", primaryBrandId],
+    enabled: !!primaryBrandId,
+    queryFn: () => getGmailStatus(primaryBrandId),
+    staleTime: 60_000,
+  });
+
+  const [connectingCal, setConnectingCal] = useState(false);
+  const [connectingGmail, setConnectingGmail] = useState(false);
+  const [disconnectingCal, setDisconnectingCal] = useState(false);
+  const [disconnectingGmail, setDisconnectingGmail] = useState(false);
+
+  const calConnected = (calStatus?.accounts?.length ?? 0) > 0;
+  const calEmail = calStatus?.accounts?.[0]?.email || "";
+  const gmailConnected = gmailStatus?.connected === true;
+  const gmailEmail = gmailStatus?.email || "";
+
+  // Listen for OAuth callback tab closing and refetch
+  const handleOAuthReturn = useCallback(() => {
+    refetchCal();
+    refetchGmail();
+  }, [refetchCal, refetchGmail]);
+
+  useEffect(() => {
+    window.addEventListener("focus", handleOAuthReturn);
+    return () => window.removeEventListener("focus", handleOAuthReturn);
+  }, [handleOAuthReturn]);
+
+  async function handleConnectCalendar() {
+    if (!primaryBrandId) return;
+    setConnectingCal(true);
+    try {
+      const { authUrl } = await getGoogleCalendarAuthUrl(primaryBrandId);
+      window.open(authUrl, "_blank");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to connect Google Calendar");
+    } finally {
+      setConnectingCal(false);
+    }
+  }
+
+  async function handleDisconnectCalendar() {
+    if (!primaryBrandId || !calStatus?.accounts?.[0]) return;
+    setDisconnectingCal(true);
+    try {
+      await disconnectGoogleCalendarAccount({ brandId: primaryBrandId, accountKey: calStatus.accounts[0].accountKey });
+      await refetchCal();
+      toast.success("Google Calendar disconnected");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to disconnect");
+    } finally {
+      setDisconnectingCal(false);
+    }
+  }
+
+  async function handleConnectGmail() {
+    if (!primaryBrandId) return;
+    setConnectingGmail(true);
+    try {
+      const { authUrl } = await getGmailAuthUrl(primaryBrandId);
+      window.open(authUrl, "_blank");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to connect Gmail");
+    } finally {
+      setConnectingGmail(false);
+    }
+  }
+
+  async function handleDisconnectGmail() {
+    if (!primaryBrandId) return;
+    setDisconnectingGmail(true);
+    try {
+      await disconnectGmail({ brandId: primaryBrandId });
+      await refetchGmail();
+      toast.success("Gmail disconnected");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to disconnect");
+    } finally {
+      setDisconnectingGmail(false);
+    }
+  }
 
   const updateAvailability = useMutation({
     mutationFn: async ({
@@ -652,6 +754,117 @@ export default function SettingsPage() {
                   );
                 })}
               </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* ── CONNECTED APPS ── */}
+      <div className="bg-card border border-border rounded-xl p-6 mt-5">
+        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
+          <div className="sm:w-48 shrink-0">
+            <h3 className="text-lg font-semibold">Connected apps</h3>
+            <p className="text-xs text-muted-foreground mt-1">
+              Connect your calendar and email to create events with video links and send confirmations automatically.
+            </p>
+          </div>
+
+          <div className="flex-1 space-y-4">
+            {/* Google Calendar */}
+            <div className="bg-background border border-border rounded-lg px-4 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-blue-50 flex items-center justify-center shrink-0">
+                  <Calendar className="w-5 h-5 text-blue-600" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">Google Calendar</p>
+                  {loadingCal ? (
+                    <p className="text-xs text-muted-foreground">Checking…</p>
+                  ) : calConnected ? (
+                    <p className="text-xs text-green-600 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Connected · {calEmail}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Not connected — events won&apos;t appear on your calendar
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="shrink-0">
+                {calConnected ? (
+                  <button
+                    onClick={() => void handleDisconnectCalendar()}
+                    disabled={disconnectingCal}
+                    className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground border border-border rounded-lg px-3 py-1.5 transition disabled:opacity-50"
+                  >
+                    {disconnectingCal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unplug className="w-3.5 h-3.5" />}
+                    Disconnect
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => void handleConnectCalendar()}
+                    disabled={connectingCal || loadingCal}
+                    className="flex items-center gap-1.5 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 rounded-lg px-4 py-1.5 transition disabled:opacity-50"
+                  >
+                    {connectingCal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+                    Connect
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Gmail */}
+            <div className="bg-background border border-border rounded-lg px-4 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-lg bg-red-50 flex items-center justify-center shrink-0">
+                  <Mail className="w-5 h-5 text-red-500" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">Gmail</p>
+                  {loadingGmail ? (
+                    <p className="text-xs text-muted-foreground">Checking…</p>
+                  ) : gmailConnected ? (
+                    <p className="text-xs text-green-600 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Connected{gmailEmail ? ` · ${gmailEmail}` : ""}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Not connected — booking confirmations won&apos;t be emailed
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="shrink-0">
+                {gmailConnected ? (
+                  <button
+                    onClick={() => void handleDisconnectGmail()}
+                    disabled={disconnectingGmail}
+                    className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground border border-border rounded-lg px-3 py-1.5 transition disabled:opacity-50"
+                  >
+                    {disconnectingGmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unplug className="w-3.5 h-3.5" />}
+                    Disconnect
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => void handleConnectGmail()}
+                    disabled={connectingGmail || loadingGmail}
+                    className="flex items-center gap-1.5 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 rounded-lg px-4 py-1.5 transition disabled:opacity-50"
+                  >
+                    {connectingGmail ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+                    Connect
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Help text when neither is connected */}
+            {!calConnected && !gmailConnected && !loadingCal && !loadingGmail && (
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                When a guest books a time, SlotIt creates a Google Calendar event with a Meet link and emails the confirmation — but only if you connect your accounts above.
+              </p>
             )}
           </div>
         </div>
