@@ -30,10 +30,11 @@ export interface GoogleCalendarStatus {
 
 export async function getGoogleCalendarAuthUrl(
   brandId: string,
+  returnUri?: string,
 ): Promise<{ authUrl: string }> {
   return apiClient<{ authUrl: string }>(
     "/v1/integrations/google-calendar/auth-url",
-    { params: { brandId } },
+    { params: { brandId, returnUri } },
   );
 }
 

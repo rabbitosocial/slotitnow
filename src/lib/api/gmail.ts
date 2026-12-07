@@ -18,10 +18,11 @@ export interface GmailStatus {
 
 export async function getGmailAuthUrl(
   brandId: string,
+  returnUri?: string,
 ): Promise<{ authUrl: string }> {
   return apiClient<{ authUrl: string }>(
     "/v1/integrations/gmail/auth-url",
-    { params: { brandId } },
+    { params: { brandId, returnUri } },
   );
 }
 

@@ -177,11 +177,12 @@ export default function AppDetailClient({
     }
     setConnecting(true);
     try {
+      const returnUri = window.location.href;
       if (app!.provider === "google-calendar") {
-        const { authUrl } = await getGoogleCalendarAuthUrl(brandToUse);
+        const { authUrl } = await getGoogleCalendarAuthUrl(brandToUse, returnUri);
         window.open(authUrl, "_blank");
       } else {
-        const { authUrl } = await getGmailAuthUrl(brandToUse);
+        const { authUrl } = await getGmailAuthUrl(brandToUse, returnUri);
         window.open(authUrl, "_blank");
       }
       toast.info("Complete the sign-in in the new tab, then come back here.");
