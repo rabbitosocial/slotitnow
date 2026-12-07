@@ -11,7 +11,18 @@ import {
   type SlotInfo,
   type ToolbarProps,
 } from "react-big-calendar";
-import { format, parse, startOfWeek, getDay, startOfDay } from "date-fns";
+import {
+  format,
+  parse,
+  startOfWeek,
+  getDay,
+  startOfDay,
+  addDays,
+  addMonths,
+  subDays,
+  subMonths,
+  startOfMonth,
+} from "date-fns";
 import { enUS } from "date-fns/locale";
 import {
   ChevronLeft,
@@ -33,6 +44,9 @@ import {
 } from "@/components/meetings/EventEditorModal";
 import { toast } from "sonner";
 import { useUserBrands } from "@/lib/hooks/use-brand";
+import { DayAgenda } from "./day-agenda";
+import { RangeAgenda } from "./range-agenda";
+import type { EventChip } from "./agenda-parts";
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import "./calendar-theme.css";
 
@@ -449,58 +463,126 @@ export default function CalendarPage() {
     });
   }
 
-  // Stable toolbar component
+  // ---------------------------------------------------------------------------
+  // chipFor — per-event display chip (calendar name + color)
+  // ---------------------------------------------------------------------------
+  const chipFor = useCallback(
+    (event: CalendarEvent): EventChip => ({
+      label:
+        event.source === "slotit"
+          ? "SlotIt"
+          : event.calendarName || event.accountEmail || "Calendar",
+      color:
+        event.source === "slotit"
+          ? "#E39C43"
+          : event.calendarColor || "#4285f4",
+    }),
+    [],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Navigation helpers for custom views (Day / Agenda)
+  // ---------------------------------------------------------------------------
+  const navigateToday = useCallback(() => setDate(new Date()), []);
+  const navigatePrev = useCallback(() => {
+    setDate((d) => {
+      if (view === Views.DAY || view === Views.AGENDA) return subDays(d, 1);
+      if (view === Views.WEEK) return subDays(d, 7);
+      return subMonths(d, 1);
+    });
+  }, [view]);
+  const navigateNext = useCallback(() => {
+    setDate((d) => {
+      if (view === Views.DAY || view === Views.AGENDA) return addDays(d, 1);
+      if (view === Views.WEEK) return addDays(d, 7);
+      return addMonths(d, 1);
+    });
+  }, [view]);
+
+  // Label for the toolbar when using custom views
+  const toolbarLabel = useMemo(() => {
+    if (view === Views.DAY) return format(date, "EEEE, MMMM d, yyyy");
+    if (view === Views.AGENDA) return format(date, "MMMM yyyy");
+    if (view === Views.WEEK) {
+      const ws = startOfWeek(date, { weekStartsOn: 0 });
+      return `${format(ws, "MMM d")} – ${format(addDays(ws, 6), "MMM d, yyyy")}`;
+    }
+    return format(date, "MMMM yyyy");
+  }, [date, view]);
+
+  // Whether to render the custom view instead of react-big-calendar
+  const isCustomView = view === Views.DAY || view === Views.AGENDA;
+
+  // Shared toolbar for all views (extracted so Day/Agenda can use it too)
+  function CalendarToolbar(rbcProps?: ToolbarProps<CalendarEvent, object>) {
+    return (
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() =>
+              rbcProps ? rbcProps.onNavigate("TODAY") : navigateToday()
+            }
+            className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition"
+          >
+            Today
+          </button>
+          <button
+            onClick={() =>
+              rbcProps ? rbcProps.onNavigate("PREV") : navigatePrev()
+            }
+            className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() =>
+              rbcProps ? rbcProps.onNavigate("NEXT") : navigateNext()
+            }
+            className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="font-semibold">
+            {rbcProps ? rbcProps.label : toolbarLabel}
+          </span>
+          {events.length > 0 && (
+            <span className="text-xs text-muted-foreground font-normal">
+              ({events.length})
+            </span>
+          )}
+        </div>
+        <div className="flex gap-1">
+          {(["month", "week", "day", "agenda"] as View[]).map((v) => (
+            <button
+              key={v}
+              onClick={() => {
+                if (rbcProps) rbcProps.onView(v);
+                handleView(v);
+              }}
+              className={`text-sm px-3 py-1.5 rounded-lg border transition capitalize ${
+                view === v
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "border-border hover:bg-muted"
+              }`}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // Stable toolbar component for react-big-calendar
   const calendarComponents = useMemo(
     () => ({
-      toolbar: (props: ToolbarProps<CalendarEvent, object>) => (
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => props.onNavigate("TODAY")}
-              className="text-sm border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition"
-            >
-              Today
-            </button>
-            <button
-              onClick={() => props.onNavigate("PREV")}
-              className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => props.onNavigate("NEXT")}
-              className="p-1.5 border border-border rounded-lg hover:bg-muted transition"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="font-semibold">{props.label}</span>
-            {events.length > 0 && (
-              <span className="text-xs text-muted-foreground font-normal">
-                ({events.length})
-              </span>
-            )}
-          </div>
-          <div className="flex gap-1">
-            {(["month", "week", "day", "agenda"] as View[]).map((v) => (
-              <button
-                key={v}
-                onClick={() => props.onView(v)}
-                className={`text-sm px-3 py-1.5 rounded-lg border transition capitalize ${
-                  view === v
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "border-border hover:bg-muted"
-                }`}
-              >
-                {v}
-              </button>
-            ))}
-          </div>
-        </div>
-      ),
+      toolbar: (props: ToolbarProps<CalendarEvent, object>) =>
+        CalendarToolbar(props),
     }),
-    [events.length, view],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [events.length, view, toolbarLabel],
   );
 
   if (isLoading) {
@@ -604,22 +686,46 @@ export default function CalendarPage() {
         className="bg-card border border-border rounded-xl p-4 flex-1 min-h-0"
         style={{ height: "calc(100vh - 10rem)" }}
       >
-        <Calendar
-          localizer={localizer}
-          events={events}
-          date={date}
-          view={view}
-          onNavigate={handleNavigate}
-          onView={handleView}
-          onSelectSlot={handleSelectSlot}
-          onSelectEvent={handleSelectEvent}
-          selectable
-          eventPropGetter={eventPropGetter}
-          dayPropGetter={dayPropGetter}
-          views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
-          popup
-          components={calendarComponents}
-        />
+        {isCustomView ? (
+          <>
+            {/* Shared toolbar for Day/Agenda custom views */}
+            {CalendarToolbar()}
+
+            {view === Views.DAY ? (
+              <DayAgenda
+                date={date}
+                events={events}
+                chipFor={chipFor}
+                onSelectDay={(d) => setDate(d)}
+                onSelectEvent={handleSelectEvent}
+              />
+            ) : (
+              <RangeAgenda
+                date={date}
+                events={events}
+                chipFor={chipFor}
+                onSelectEvent={handleSelectEvent}
+              />
+            )}
+          </>
+        ) : (
+          <Calendar
+            localizer={localizer}
+            events={events}
+            date={date}
+            view={view}
+            onNavigate={handleNavigate}
+            onView={handleView}
+            onSelectSlot={handleSelectSlot}
+            onSelectEvent={handleSelectEvent}
+            selectable
+            eventPropGetter={eventPropGetter}
+            dayPropGetter={dayPropGetter}
+            views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
+            popup
+            components={calendarComponents}
+          />
+        )}
       </div>
 
       {/* Floating Action Button — create new event */}
