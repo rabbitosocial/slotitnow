@@ -10,15 +10,18 @@ import {
   CheckCircle2,
   Loader2,
   Link2,
-  Unplug,
   RefreshCw,
   Check,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { getApp } from "@/lib/app-store";
-import { useAppStatus } from "@/lib/hooks/use-app-status";
+import {
+  useAppStatus,
+  type CalendarAccountWithBrand,
+} from "@/lib/hooks/use-app-status";
 
 // Google Calendar actions
 import {
@@ -26,7 +29,6 @@ import {
   disconnectGoogleCalendarAccount,
   setGoogleCalendarEnabled,
   refreshGoogleCalendarCalendars,
-  type GoogleCalendarAccount,
 } from "@/lib/api/google-calendar";
 
 // Gmail actions
@@ -49,12 +51,11 @@ export default function AppDetailClient({
 
   const primaryBrandId = profile?.brandId || profile?.brands?.[0] || "";
   const status = useAppStatus(app?.provider ?? "google-calendar");
-  // For new connections use primary brand; for mutations on existing ones use the connected brand
   const connectedBrandId = status.brandId || primaryBrandId;
 
   const [connecting, setConnecting] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [disconnectingKey, setDisconnectingKey] = useState<string | null>(null);
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
 
   // Refetch on window focus (OAuth popup return)
   const refetchAll = useCallback(() => {
@@ -83,7 +84,7 @@ export default function AppDetailClient({
 
   const Icon = APP_ICONS[app.id] ?? Store;
 
-  // ── Connect ──
+  // ── Connect / Add account ──
   async function handleConnect() {
     if (!primaryBrandId) {
       toast.error("No brand configured — please contact support.");
@@ -108,40 +109,48 @@ export default function AppDetailClient({
     }
   }
 
-  // ── Disconnect ──
-  async function handleDisconnect() {
-    if (!connectedBrandId) return;
-    setDisconnecting(true);
+  // ── Disconnect a specific calendar account ──
+  async function handleDisconnectAccount(account: CalendarAccountWithBrand) {
+    setDisconnectingKey(account.accountKey);
     try {
-      if (app!.provider === "google-calendar") {
-        const account = status.calendarStatus?.accounts?.[0];
-        if (account) {
-          await disconnectGoogleCalendarAccount({
-            brandId: connectedBrandId,
-            accountKey: account.accountKey,
-          });
-        }
-      } else {
-        await disconnectGmail({ brandId: connectedBrandId });
-      }
+      await disconnectGoogleCalendarAccount({
+        brandId: account.brandId,
+        accountKey: account.accountKey,
+      });
       refetchAll();
-      toast.success(`${app!.name} disconnected`);
+      toast.success(`${account.email} disconnected`);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Failed to disconnect",
       );
     } finally {
-      setDisconnecting(false);
+      setDisconnectingKey(null);
     }
   }
 
-  // ── Refresh calendars ──
-  async function handleRefreshCalendars(account: GoogleCalendarAccount) {
+  // ── Disconnect Gmail ──
+  async function handleDisconnectGmail() {
     if (!connectedBrandId) return;
-    setRefreshing(true);
+    setDisconnectingKey("gmail");
+    try {
+      await disconnectGmail({ brandId: connectedBrandId });
+      refetchAll();
+      toast.success("Gmail disconnected");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to disconnect",
+      );
+    } finally {
+      setDisconnectingKey(null);
+    }
+  }
+
+  // ── Refresh calendars for a specific account ──
+  async function handleRefreshCalendars(account: CalendarAccountWithBrand) {
+    setRefreshingKey(account.accountKey);
     try {
       await refreshGoogleCalendarCalendars({
-        brandId: connectedBrandId,
+        brandId: account.brandId,
         accountKey: account.accountKey,
       });
       refetchAll();
@@ -151,23 +160,22 @@ export default function AppDetailClient({
         err instanceof Error ? err.message : "Failed to refresh",
       );
     } finally {
-      setRefreshing(false);
+      setRefreshingKey(null);
     }
   }
 
-  // ── Toggle individual calendars ──
+  // ── Toggle individual calendar ──
   async function handleToggleCalendar(
-    account: GoogleCalendarAccount,
+    account: CalendarAccountWithBrand,
     calendarId: string,
     currentlyEnabled: boolean,
   ) {
-    if (!connectedBrandId) return;
     const enabledIds = account.calendars
       .filter((c) => (c.id === calendarId ? !currentlyEnabled : c.enabled))
       .map((c) => c.id);
     try {
       await setGoogleCalendarEnabled({
-        brandId: connectedBrandId,
+        brandId: account.brandId,
         accountKey: account.accountKey,
         enabledCalendarIds: enabledIds,
       });
@@ -179,8 +187,7 @@ export default function AppDetailClient({
     }
   }
 
-  // Calendar accounts for the detail view
-  const calAccounts = status.calendarStatus?.accounts ?? [];
+  const calAccounts = status.calendarAccounts;
 
   return (
     <div className="max-w-3xl mx-auto">
@@ -217,62 +224,167 @@ export default function AppDetailClient({
                 </span>
               )}
             </div>
-            {status.connected && status.email && (
-              <p className="text-sm text-muted-foreground mt-0.5">
-                {status.email}
-              </p>
-            )}
             <p className="text-sm text-muted-foreground mt-2">
-              {app.description}
+              {app.provider === "google-calendar" && status.connected
+                ? "Connect one or more Google accounts and choose which calendars show up in Meetings."
+                : app.description}
             </p>
           </div>
         </div>
+      </div>
 
-        {/* Connect / Disconnect */}
-        <div className="mt-6 flex items-center gap-3 flex-wrap">
-          {status.connected ? (
-            <>
+      {/* Google Calendar — per-account cards */}
+      {app.provider === "google-calendar" &&
+        status.connected &&
+        calAccounts.length > 0 && (
+          <div className="mt-5 space-y-4">
+            {calAccounts.map((account) => {
+              const enabledCount = account.calendars.filter(
+                (c) => c.enabled,
+              ).length;
+              const totalCount = account.calendars.length;
+              const isRefreshing = refreshingKey === account.accountKey;
+              const isDisconnecting =
+                disconnectingKey === account.accountKey;
+
+              return (
+                <div
+                  key={account.accountKey}
+                  className="bg-card border border-border rounded-xl p-5"
+                >
+                  {/* Account header */}
+                  <div className="flex items-start justify-between gap-3 mb-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">
+                        {account.email}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {enabledCount} of {totalCount} calendar
+                        {totalCount !== 1 ? "s" : ""} on
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        onClick={() => handleRefreshCalendars(account)}
+                        disabled={isRefreshing}
+                        title="Refresh calendars"
+                        className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`}
+                        />
+                      </button>
+                      <button
+                        onClick={() => handleDisconnectAccount(account)}
+                        disabled={isDisconnecting}
+                        title="Disconnect account"
+                        className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition disabled:opacity-50"
+                      >
+                        {isDisconnecting ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Calendar list */}
+                  <div className="space-y-1.5">
+                    {account.calendars.map((cal) => (
+                      <label
+                        key={cal.id}
+                        className="flex items-center gap-3 rounded-lg px-3 py-2.5 cursor-pointer hover:bg-muted/50 transition"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={cal.enabled}
+                          onChange={() =>
+                            handleToggleCalendar(account, cal.id, cal.enabled)
+                          }
+                          className="accent-primary w-4 h-4"
+                        />
+                        <div
+                          className="w-3 h-3 rounded-sm shrink-0"
+                          style={{
+                            backgroundColor:
+                              cal.backgroundColor || cal.color || "#888",
+                          }}
+                        />
+                        <span className="text-sm flex-1 truncate">
+                          {cal.summary || cal.displayName || cal.id}
+                        </span>
+                        {cal.primary && (
+                          <span className="text-xs text-muted-foreground">
+                            (primary)
+                          </span>
+                        )}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Bottom actions */}
+            <div className="flex items-center gap-3 flex-wrap">
               <button
                 onClick={handleConnect}
                 disabled={connecting}
-                className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2 hover:bg-muted transition disabled:opacity-50"
+                className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
               >
                 {connecting ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  <Link2 className="w-4 h-4" />
+                  <span className="text-lg leading-none">+</span>
                 )}
-                Add another account
+                Add Google account
               </button>
-              <button
-                onClick={handleDisconnect}
-                disabled={disconnecting}
-                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-destructive border border-border rounded-lg px-4 py-2 transition disabled:opacity-50"
-              >
-                {disconnecting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Unplug className="w-4 h-4" />
-                )}
-                Disconnect
-              </button>
-            </>
-          ) : (
+            </div>
+          </div>
+        )}
+
+      {/* Gmail connected state */}
+      {app.provider === "gmail" && status.connected && (
+        <div className="bg-card border border-border rounded-xl p-5 mt-5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold">{status.email}</p>
+              <p className="text-xs text-muted-foreground">Connected</p>
+            </div>
             <button
-              onClick={handleConnect}
-              disabled={connecting || status.loading}
-              className="flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 rounded-lg px-5 py-2.5 transition disabled:opacity-50"
+              onClick={handleDisconnectGmail}
+              disabled={disconnectingKey === "gmail"}
+              title="Disconnect Gmail"
+              className="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition disabled:opacity-50"
             >
-              {connecting ? (
+              {disconnectingKey === "gmail" ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Link2 className="w-4 h-4" />
+                <Trash2 className="w-4 h-4" />
               )}
-              Connect {app.name}
             </button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Connect button (when not connected) */}
+      {!status.connected && !status.loading && (
+        <div className="mt-5">
+          <button
+            onClick={handleConnect}
+            disabled={connecting}
+            className="flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 rounded-lg px-5 py-2.5 transition disabled:opacity-50"
+          >
+            {connecting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Link2 className="w-4 h-4" />
+            )}
+            Connect {app.name}
+          </button>
+        </div>
+      )}
 
       {/* Features */}
       <div className="bg-card border border-border rounded-xl p-6 mt-5">
@@ -287,78 +399,12 @@ export default function AppDetailClient({
         </ul>
       </div>
 
-      {/* Google Calendar — calendar picker */}
-      {app.provider === "google-calendar" &&
-        status.connected &&
-        calAccounts.length > 0 && (
-          <div className="bg-card border border-border rounded-xl p-6 mt-5">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold">Calendars</h3>
-              <button
-                onClick={() => handleRefreshCalendars(calAccounts[0])}
-                disabled={refreshing}
-                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`}
-                />
-                Refresh
-              </button>
-            </div>
-            <p className="text-xs text-muted-foreground mb-4">
-              Toggle which calendars SlotIt checks for conflicts and writes new
-              bookings to.
-            </p>
-
-            {calAccounts.map((account) => (
-              <div key={account.accountKey}>
-                <p className="text-xs font-medium text-muted-foreground mb-2">
-                  {account.email}
-                </p>
-                <div className="space-y-2">
-                  {account.calendars.map((cal) => (
-                    <label
-                      key={cal.id}
-                      className="flex items-center gap-3 bg-background border border-border rounded-lg px-4 py-3 cursor-pointer hover:bg-muted/50 transition"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={cal.enabled}
-                        onChange={() =>
-                          handleToggleCalendar(account, cal.id, cal.enabled)
-                        }
-                        className="accent-primary w-4 h-4"
-                      />
-                      <div
-                        className="w-3 h-3 rounded-full shrink-0"
-                        style={{
-                          backgroundColor:
-                            cal.backgroundColor || cal.color || "#888",
-                        }}
-                      />
-                      <span className="text-sm flex-1 truncate">
-                        {cal.summary || cal.displayName || cal.id}
-                        {cal.primary && (
-                          <span className="text-xs text-muted-foreground ml-1">
-                            (primary)
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
       {/* CRM cross-link hint */}
       <div className="mt-5 px-1">
         <p className="text-xs text-muted-foreground leading-relaxed">
           💡 This integration is shared with Rabbito CRM. If you&apos;ve already
           connected {app.name} there, it appears connected here automatically —
-          and vice versa. Changes you make in either place are reflected
-          everywhere.
+          and vice versa.
         </p>
       </div>
     </div>

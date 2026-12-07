@@ -10,14 +10,19 @@ import {
 import { getGmailStatus, type GmailStatus } from "@/lib/api/gmail";
 import { useMemo } from "react";
 
+/** A calendar account annotated with the brandId it was fetched from. */
+export interface CalendarAccountWithBrand extends GoogleCalendarAccount {
+  brandId: string;
+}
+
 export interface AppStatus {
   connected: boolean;
   email?: string;
   loading: boolean;
   /** Which brandId is connected (first found) */
   brandId?: string;
-  /** Raw calendar data when available (merged across brands) */
-  calendarStatus?: GoogleCalendarStatus;
+  /** Calendar accounts merged across all brands, each tagged with its source brandId */
+  calendarAccounts: CalendarAccountWithBrand[];
   /** Raw gmail data when available (first connected brand) */
   gmailStatus?: GmailStatus;
 }
@@ -66,19 +71,16 @@ export function useAppStatus(provider: "google-calendar" | "gmail"): AppStatus {
 
   if (provider === "google-calendar") {
     const loading = calQueries.some((q) => q.isLoading);
-    // Merge accounts from all brands
-    const allAccounts: GoogleCalendarAccount[] = [];
+    const allAccounts: CalendarAccountWithBrand[] = [];
     let connectedBrandId: string | undefined;
-    let mergedStatus: GoogleCalendarStatus | undefined;
 
     for (let i = 0; i < calQueries.length; i++) {
       const data = calQueries[i].data;
       if (data?.accounts?.length) {
-        if (!connectedBrandId) {
-          connectedBrandId = brandIds[i];
-          mergedStatus = data;
+        if (!connectedBrandId) connectedBrandId = brandIds[i];
+        for (const acct of data.accounts) {
+          allAccounts.push({ ...acct, brandId: brandIds[i] });
         }
-        allAccounts.push(...data.accounts);
       }
     }
 
@@ -87,9 +89,7 @@ export function useAppStatus(provider: "google-calendar" | "gmail"): AppStatus {
       email: allAccounts[0]?.email,
       loading,
       brandId: connectedBrandId,
-      calendarStatus: mergedStatus
-        ? { ...mergedStatus, accounts: allAccounts }
-        : undefined,
+      calendarAccounts: allAccounts,
     };
   }
 
@@ -103,6 +103,7 @@ export function useAppStatus(provider: "google-calendar" | "gmail"): AppStatus {
         email: data.email,
         loading,
         brandId: brandIds[i],
+        calendarAccounts: [],
         gmailStatus: data,
       };
     }
@@ -111,6 +112,7 @@ export function useAppStatus(provider: "google-calendar" | "gmail"): AppStatus {
   return {
     connected: false,
     loading,
+    calendarAccounts: [],
     gmailStatus: gmailQueries[0]?.data,
   };
 }
@@ -137,20 +139,18 @@ export function useAllAppStatuses(): Record<string, AppStatus> {
     })),
   });
 
-  // Calendar — merge all accounts
+  // Calendar — merge all accounts with brandId tags
   const calLoading = calQueries.some((q) => q.isLoading);
-  const allCalAccounts: GoogleCalendarAccount[] = [];
+  const allCalAccounts: CalendarAccountWithBrand[] = [];
   let calBrandId: string | undefined;
-  let calMergedStatus: GoogleCalendarStatus | undefined;
 
   for (let i = 0; i < calQueries.length; i++) {
     const data = calQueries[i].data;
     if (data?.accounts?.length) {
-      if (!calBrandId) {
-        calBrandId = brandIds[i];
-        calMergedStatus = data;
+      if (!calBrandId) calBrandId = brandIds[i];
+      for (const acct of data.accounts) {
+        allCalAccounts.push({ ...acct, brandId: brandIds[i] });
       }
-      allCalAccounts.push(...data.accounts);
     }
   }
 
@@ -178,15 +178,14 @@ export function useAllAppStatuses(): Record<string, AppStatus> {
       email: allCalAccounts[0]?.email,
       loading: calLoading,
       brandId: calBrandId,
-      calendarStatus: calMergedStatus
-        ? { ...calMergedStatus, accounts: allCalAccounts }
-        : undefined,
+      calendarAccounts: allCalAccounts,
     },
     gmail: {
       connected: gmailConnected,
       email: gmailEmail,
       loading: gmailLoading,
       brandId: gmailBrandId,
+      calendarAccounts: [],
       gmailStatus: gmailData,
     },
   };
