@@ -338,7 +338,8 @@ export default function CalendarPage() {
             event.source === "slotit" ? "2px solid #E39C43" : "none",
           fontSize: "0.8rem",
           cursor: "pointer",
-          opacity: isPast ? 0.4 : 1,
+          opacity: isPast ? 0.3 : 1,
+          textDecoration: isPast ? "line-through" : "none",
         },
       };
     },
@@ -351,7 +352,7 @@ export default function CalendarPage() {
       if (d < today) {
         return {
           style: {
-            backgroundColor: "rgba(0,0,0,0.15)",
+            backgroundColor: "rgba(0,0,0,0.25)",
           },
         };
       }

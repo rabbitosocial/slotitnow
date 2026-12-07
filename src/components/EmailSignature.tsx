@@ -2,13 +2,9 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import {
-  fetchUserBlogs,
-  fetchBrandData,
-  saveBrandData,
-  type UserBlog,
-  type BrandData,
-} from "@/lib/api/brand";
+import { doc, getDoc, setDoc } from "firebase/firestore/lite";
+import { db } from "@/lib/firestore";
+import { fetchBrandData, fetchUserBlogs, type BrandData } from "@/lib/api/brand";
 import {
   Copy,
   Code,
@@ -18,6 +14,7 @@ import {
   X,
   Loader2,
   Mail,
+  RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -25,27 +22,92 @@ import { toast } from "sonner";
 // Types
 // ---------------------------------------------------------------------------
 
-interface SignatureFields {
+interface SignatureProfile {
+  logo: string;
+  brandName: string;
+  website: string;
+  slogan: string;
+  primaryColor: string;
   fullName: string;
   title: string;
   bookingLink: string;
   bookingText: string;
-  logo: string;
-  website: string;
-  slogan: string;
-  primaryColor: string;
-  brandName: string;
+  lastSynced: number; // timestamp
+}
+
+// ---------------------------------------------------------------------------
+// Firestore helpers
+// ---------------------------------------------------------------------------
+
+function sigDocRef(uid: string, brandSlug: string) {
+  return doc(db, "users", uid, "signatures", brandSlug);
+}
+
+async function loadSignatureFromFirestore(
+  uid: string,
+  brandSlug: string,
+): Promise<SignatureProfile | null> {
+  const snap = await getDoc(sigDocRef(uid, brandSlug));
+  if (!snap.exists()) return null;
+  return snap.data() as SignatureProfile;
+}
+
+async function saveSignatureToFirestore(
+  uid: string,
+  brandSlug: string,
+  profile: SignatureProfile,
+): Promise<void> {
+  await setDoc(sigDocRef(uid, brandSlug), profile, { merge: true });
+}
+
+// ---------------------------------------------------------------------------
+// Sync brand API → signature profile
+// ---------------------------------------------------------------------------
+
+async function syncFromBrandApi(
+  brandSlug: string,
+  existing: SignatureProfile | null,
+  displayName: string,
+  bookingSlug: string | null,
+  blogDisplayName: string,
+  blogRole: string,
+  blogLogo: string,
+): Promise<SignatureProfile> {
+  let brand: BrandData = {};
+  try {
+    brand = await fetchBrandData(brandSlug);
+  } catch (err) {
+    console.error("Brand API fetch failed:", err);
+  }
+
+  const website = brand.websiteUrl || brand.website || brand.url || "";
+
+  return {
+    logo: brand.logo || blogLogo || existing?.logo || "",
+    brandName: blogDisplayName || existing?.brandName || brandSlug,
+    website,
+    slogan: brand.slogan || existing?.slogan || "",
+    primaryColor: brand.primaryColor || existing?.primaryColor || "#E39C43",
+    fullName: existing?.fullName || brand.signatureName || displayName,
+    title: existing?.title || brand.signatureTitle || blogRole || "",
+    bookingLink:
+      existing?.bookingLink ||
+      brand.bookingLink ||
+      (bookingSlug ? `slotitnow.com/${bookingSlug}` : ""),
+    bookingText: existing?.bookingText || brand.bookingText || "Book a time with me",
+    lastSynced: Date.now(),
+  };
 }
 
 // ---------------------------------------------------------------------------
 // HTML Signature Generator (table-based for email clients)
 // ---------------------------------------------------------------------------
 
-function generateSignatureHtml(f: SignatureFields): string {
+function generateSignatureHtml(f: SignatureProfile): string {
   const color = f.primaryColor || "#E39C43";
   const rows: string[] = [];
 
-  // Logo row
+  // Logo
   if (f.logo) {
     rows.push(`
       <tr>
@@ -55,7 +117,7 @@ function generateSignatureHtml(f: SignatureFields): string {
       </tr>`);
   }
 
-  // Name row (bold)
+  // Name (bold)
   if (f.fullName) {
     rows.push(`
       <tr>
@@ -65,7 +127,7 @@ function generateSignatureHtml(f: SignatureFields): string {
       </tr>`);
   }
 
-  // Title + Brand name on same line (e.g. "Founder & CEO Rabbito")
+  // Title + Brand name on same line
   const titleLine = [f.title, f.brandName].filter(Boolean).join(" ");
   if (titleLine) {
     rows.push(`
@@ -76,7 +138,7 @@ function generateSignatureHtml(f: SignatureFields): string {
       </tr>`);
   }
 
-  // Website row (colored link, strip protocol for display)
+  // Website (colored link)
   if (f.website) {
     const href = f.website.startsWith("http") ? f.website : `https://${f.website}`;
     const display = f.website.replace(/^https?:\/\//, "");
@@ -88,7 +150,7 @@ function generateSignatureHtml(f: SignatureFields): string {
       </tr>`);
   }
 
-  // Slogan row (colored, italic)
+  // Slogan (colored, italic)
   if (f.slogan) {
     rows.push(`
       <tr>
@@ -98,7 +160,7 @@ function generateSignatureHtml(f: SignatureFields): string {
       </tr>`);
   }
 
-  // Booking link row (subtle divider above, only if link present)
+  // Booking link (divider above)
   if (f.bookingLink) {
     const href = f.bookingLink.startsWith("http")
       ? f.bookingLink
@@ -205,170 +267,189 @@ function InlineEdit({
 }
 
 // ---------------------------------------------------------------------------
+// Brand Pill
+// ---------------------------------------------------------------------------
+
+interface BrandInfo {
+  slug: string;
+  displayName: string;
+  logo: string;
+  role: string;
+}
+
+// ---------------------------------------------------------------------------
 // Main Component
 // ---------------------------------------------------------------------------
 
 export default function EmailSignature() {
   const { user, profile } = useAuth();
 
-  const [blogs, setBlogs] = useState<UserBlog[]>([]);
+  const [brands, setBrands] = useState<BrandInfo[]>([]);
   const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
-  const [brandData, setBrandData] = useState<BrandData | null>(null);
+  const [sigProfile, setSigProfile] = useState<SignatureProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [copied, setCopied] = useState<"html" | "rich" | null>(null);
 
-  // Signature field overrides (editable)
-  const [overrides, setOverrides] = useState<Partial<SignatureFields>>({});
+  // Build brand list from profile
+  const brandIds = useMemo(() => {
+    if (!profile) return [];
+    const ids = new Set<string>();
+    if (profile.brandId) ids.add(profile.brandId);
+    if (profile.brands?.length) {
+      for (const b of profile.brands) {
+        if (b) ids.add(b);
+      }
+    }
+    return Array.from(ids);
+  }, [profile?.brandId, profile?.brands]);
 
-  // Fetch user blogs on mount
+  // Fetch blog metadata for brand pills (display names, logos) — once
   useEffect(() => {
-    if (!user) return;
+    if (!user || brandIds.length === 0) return;
     let cancelled = false;
+
     (async () => {
       try {
-        const data = await fetchUserBlogs();
+        const blogs = await fetchUserBlogs();
         if (cancelled) return;
-        setBlogs(data);
-        // Auto-select first blog or the one matching brandId
-        const primary = data.find((b) => b.slug === profile?.brandId) || data[0];
-        if (primary) setSelectedSlug(primary.slug);
-        else if (profile?.brandId) setSelectedSlug(profile.brandId);
-      } catch (err) {
-        console.error("Failed to fetch blogs:", err);
-        // Fallback: use brand IDs from profile directly
-        if (!cancelled) {
-          const brandIds = profile?.brands?.length
-            ? profile.brands
-            : profile?.brandId
-              ? [profile.brandId]
-              : [];
-          if (brandIds.length > 0) {
-            const fallbackBlogs: UserBlog[] = brandIds.map((id) => ({
-              id,
-              slug: id,
-              displayName: id,
-            }));
-            setBlogs(fallbackBlogs);
-            setSelectedSlug(brandIds[0]);
-          }
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
+        // Map brand IDs to blog metadata
+        const mapped: BrandInfo[] = brandIds.map((id) => {
+          const blog = blogs.find(
+            (b: { slug: string }) => b.slug === id,
+          );
+          return {
+            slug: id,
+            displayName: blog?.displayName || id,
+            logo: blog?.logo || "",
+            role: blog?.role || "",
+          };
+        });
+        setBrands(mapped);
+      } catch {
+        // Fallback: use brand IDs as names
+        setBrands(
+          brandIds.map((id) => ({ slug: id, displayName: id, logo: "", role: "" })),
+        );
+      }
+      if (!cancelled && !selectedSlug) {
+        setSelectedSlug(brandIds[0]);
       }
     })();
+
     return () => {
       cancelled = true;
     };
-  }, [user, profile?.brandId, profile?.brands]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, brandIds.join(",")]);
 
-  // Fetch brand data when selection changes
+  // Load signature from Firestore when brand changes
   useEffect(() => {
-    if (!selectedSlug) return;
+    if (!user || !selectedSlug) return;
     let cancelled = false;
     setLoading(true);
-    setOverrides({});
+
     (async () => {
       try {
-        const data = await fetchBrandData(selectedSlug);
+        const cached = await loadSignatureFromFirestore(user.uid, selectedSlug);
         if (cancelled) return;
-        setBrandData(data);
+
+        if (cached) {
+          setSigProfile(cached);
+          setLoading(false);
+        } else {
+          // First time — sync from brand API
+          const brandInfo = brands.find((b) => b.slug === selectedSlug);
+          const bookingSlug = profile?.brandId || profile?.username || null;
+          const synced = await syncFromBrandApi(
+            selectedSlug,
+            null,
+            profile?.displayName || "",
+            bookingSlug,
+            brandInfo?.displayName || selectedSlug,
+            brandInfo?.role || "",
+            brandInfo?.logo || "",
+          );
+          if (cancelled) return;
+          setSigProfile(synced);
+          // Save to Firestore
+          await saveSignatureToFirestore(user.uid, selectedSlug, synced);
+          setLoading(false);
+        }
       } catch (err) {
-        console.error("Failed to fetch brand data:", err);
-        setBrandData(null);
-      } finally {
+        console.error("Failed to load signature:", err);
         if (!cancelled) setLoading(false);
       }
     })();
+
     return () => {
       cancelled = true;
     };
-  }, [selectedSlug]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, selectedSlug]);
 
-  // Build signature fields from brand data + overrides
-  const selectedBlog = blogs.find((b) => b.slug === selectedSlug);
-  const bookingSlug = profile?.brandId || profile?.username;
+  // Refresh: re-sync from brand API
+  const handleRefresh = useCallback(async () => {
+    if (!user || !selectedSlug || syncing) return;
+    setSyncing(true);
+    try {
+      const brandInfo = brands.find((b) => b.slug === selectedSlug);
+      const bookingSlug = profile?.brandId || profile?.username || null;
+      const synced = await syncFromBrandApi(
+        selectedSlug,
+        sigProfile,
+        profile?.displayName || "",
+        bookingSlug,
+        brandInfo?.displayName || selectedSlug,
+        brandInfo?.role || "",
+        brandInfo?.logo || "",
+      );
+      setSigProfile(synced);
+      await saveSignatureToFirestore(user.uid, selectedSlug, synced);
+      toast.success("Synced from brand");
+    } catch (err) {
+      console.error("Refresh failed:", err);
+      toast.error("Failed to sync");
+    } finally {
+      setSyncing(false);
+    }
+  }, [user, selectedSlug, sigProfile, brands, profile, syncing]);
 
-  const fields: SignatureFields = useMemo(() => {
-    const website =
-      brandData?.websiteUrl || brandData?.website || brandData?.url || "";
-    return {
-      fullName:
-        overrides.fullName ??
-        brandData?.signatureName ??
-        profile?.displayName ??
-        "",
-      title:
-        overrides.title ??
-        brandData?.signatureTitle ??
-        (selectedBlog?.role || ""),
-      bookingLink:
-        overrides.bookingLink ??
-        brandData?.bookingLink ??
-        (bookingSlug ? `slotitnow.com/${bookingSlug}` : ""),
-      bookingText:
-        overrides.bookingText ??
-        brandData?.bookingText ??
-        "Book a time with me",
-      logo: brandData?.logo || "",
-      website,
-      slogan: brandData?.slogan || "",
-      primaryColor: brandData?.primaryColor || "#E39C43",
-      brandName: selectedBlog?.displayName || selectedSlug || "",
-    };
-  }, [brandData, overrides, profile, selectedBlog, selectedSlug, bookingSlug]);
-
-  const signatureHtml = useMemo(() => generateSignatureHtml(fields), [fields]);
-
-  // Save editable fields to brand API
-  const saveField = useCallback(
-    async (key: keyof SignatureFields, value: string) => {
-      if (!selectedSlug) return;
-      setOverrides((prev) => ({ ...prev, [key]: value }));
-
-      // Map to brand API field names
-      const fieldMap: Record<string, string> = {
-        fullName: "signatureName",
-        title: "signatureTitle",
-        bookingLink: "bookingLink",
-        bookingText: "bookingText",
-      };
-
-      const apiField = fieldMap[key];
-      if (!apiField) return; // logo, website, slogan managed elsewhere
-
-      setSaving(true);
+  // Update a field locally + save to Firestore
+  const updateField = useCallback(
+    async (key: keyof SignatureProfile, value: string) => {
+      if (!user || !selectedSlug || !sigProfile) return;
+      const updated = { ...sigProfile, [key]: value };
+      setSigProfile(updated);
       try {
-        await saveBrandData({
-          brandId: selectedSlug,
-          [apiField]: value,
-        });
+        await saveSignatureToFirestore(user.uid, selectedSlug, updated);
         toast.success("Saved");
       } catch {
         toast.error("Failed to save");
-      } finally {
-        setSaving(false);
       }
     },
-    [selectedSlug],
+    [user, selectedSlug, sigProfile],
+  );
+
+  // Generate HTML
+  const signatureHtml = useMemo(
+    () => (sigProfile ? generateSignatureHtml(sigProfile) : ""),
+    [sigProfile],
   );
 
   // Copy rich HTML signature
   const copyRichSignature = useCallback(async () => {
+    if (!signatureHtml) return;
     try {
       const blob = new Blob([signatureHtml], { type: "text/html" });
       const textBlob = new Blob([signatureHtml], { type: "text/plain" });
       await navigator.clipboard.write([
-        new ClipboardItem({
-          "text/html": blob,
-          "text/plain": textBlob,
-        }),
+        new ClipboardItem({ "text/html": blob, "text/plain": textBlob }),
       ]);
       setCopied("rich");
       toast.success("Signature copied! Paste into your email client.");
       setTimeout(() => setCopied(null), 2000);
     } catch {
-      // Fallback
       await navigator.clipboard.writeText(signatureHtml);
       setCopied("rich");
       toast.success("HTML copied to clipboard");
@@ -376,8 +457,9 @@ export default function EmailSignature() {
     }
   }, [signatureHtml]);
 
-  // Copy raw HTML source
+  // Copy raw HTML
   const copyHtmlSource = useCallback(async () => {
+    if (!signatureHtml) return;
     await navigator.clipboard.writeText(signatureHtml);
     setCopied("html");
     toast.success("HTML source copied");
@@ -388,33 +470,46 @@ export default function EmailSignature() {
 
   return (
     <div className="bg-card border border-border rounded-xl p-6">
-      <div className="flex items-center gap-2 mb-4">
-        <Mail className="w-5 h-5 text-primary" />
-        <h3 className="text-lg font-semibold">Email Signature</h3>
-        {saving && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />}
+      {/* Header with refresh */}
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <Mail className="w-5 h-5 text-primary" />
+          <h3 className="text-lg font-semibold">Email Signature</h3>
+        </div>
+        <button
+          onClick={handleRefresh}
+          disabled={syncing || loading}
+          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition disabled:opacity-50"
+          title="Refresh from brand settings"
+        >
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`}
+          />
+          Sync from Brand
+        </button>
       </div>
 
       {/* Brand pills */}
-      {blogs.length > 1 && (
+      {brands.length > 1 && (
         <div className="flex flex-wrap gap-2 mb-4">
-          {blogs.map((blog) => (
+          {brands.map((brand) => (
             <button
-              key={blog.slug}
-              onClick={() => setSelectedSlug(blog.slug)}
+              key={brand.slug}
+              onClick={() => setSelectedSlug(brand.slug)}
               className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium transition border ${
-                selectedSlug === blog.slug
+                selectedSlug === brand.slug
                   ? "bg-primary/10 border-primary text-primary"
                   : "bg-background border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"
               }`}
             >
-              {blog.logo && (
+              {brand.logo && (
                 <img
-                  src={blog.logo}
+                  src={brand.logo}
                   alt=""
                   className="w-4 h-4 rounded-sm object-contain"
                 />
               )}
-              {blog.displayName}
+              {brand.displayName}
             </button>
           ))}
         </div>
@@ -424,7 +519,7 @@ export default function EmailSignature() {
         <div className="flex items-center justify-center py-8">
           <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
         </div>
-      ) : (
+      ) : sigProfile ? (
         <div className="space-y-4">
           {/* Live preview */}
           <div className="bg-white rounded-lg border border-border p-4 overflow-auto">
@@ -435,26 +530,26 @@ export default function EmailSignature() {
           <div className="space-y-2 py-2">
             <InlineEdit
               label="Full Name"
-              value={fields.fullName}
-              onSave={(v) => saveField("fullName", v)}
+              value={sigProfile.fullName}
+              onSave={(v) => updateField("fullName", v)}
               placeholder="Your name"
             />
             <InlineEdit
               label="Title"
-              value={fields.title}
-              onSave={(v) => saveField("title", v)}
+              value={sigProfile.title}
+              onSave={(v) => updateField("title", v)}
               placeholder="e.g. CEO, Founder"
             />
             <InlineEdit
               label="Booking Link"
-              value={fields.bookingLink}
-              onSave={(v) => saveField("bookingLink", v)}
+              value={sigProfile.bookingLink}
+              onSave={(v) => updateField("bookingLink", v)}
               placeholder="slotitnow.com/username"
             />
             <InlineEdit
               label="Booking Text"
-              value={fields.bookingText}
-              onSave={(v) => saveField("bookingText", v)}
+              value={sigProfile.bookingText}
+              onSave={(v) => updateField("bookingText", v)}
               placeholder="Book a time with me"
             />
           </div>
@@ -484,6 +579,16 @@ export default function EmailSignature() {
               Copy HTML
             </button>
           </div>
+        </div>
+      ) : (
+        <div className="text-center py-8 text-muted-foreground text-sm">
+          <p>No signature data yet.</p>
+          <button
+            onClick={handleRefresh}
+            className="mt-2 text-primary hover:underline"
+          >
+            Sync from Brand
+          </button>
         </div>
       )}
     </div>
