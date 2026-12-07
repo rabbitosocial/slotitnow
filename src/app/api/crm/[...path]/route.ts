@@ -47,6 +47,16 @@ async function handler(
 
     const data = await res.text();
 
+    // Debug: log response body for meetings endpoint
+    if (crmPath.includes('/meetings')) {
+      try {
+        const parsed = JSON.parse(data);
+        console.log(`[CRM Proxy] ${crmPath} → ${res.status}, meetings: ${parsed.data?.length ?? 'N/A'}, bodyLen: ${data.length}`);
+      } catch {
+        console.log(`[CRM Proxy] ${crmPath} → ${res.status}, bodyLen: ${data.length}, notJSON`);
+      }
+    }
+
     return new NextResponse(data, {
       status: res.status,
       headers: {
