@@ -67,11 +67,11 @@ export async function PUT(req: NextRequest) {
     const userRef = adminDb.collection("users").doc(uid);
 
     if (body.clear) {
-      // Remove the mapping for this brand
-      const { FieldValue } = await import("firebase-admin/firestore");
-      await userRef.update({
-        [`calendarMappings.${body.brandId}`]: FieldValue.delete(),
-      });
+      // Remove the mapping for this brand — read-modify-write
+      const snap = await userRef.get();
+      const existing = snap.data()?.calendarMappings || {};
+      delete existing[body.brandId];
+      await userRef.set({ calendarMappings: existing }, { merge: true });
     } else {
       if (!body.integrationBrandId || !body.accountKey || !body.calendarId) {
         return NextResponse.json(
@@ -79,13 +79,18 @@ export async function PUT(req: NextRequest) {
           { status: 400 },
         );
       }
-      await userRef.update({
-        [`calendarMappings.${body.brandId}`]: {
-          integrationBrandId: body.integrationBrandId,
-          accountKey: body.accountKey,
-          calendarId: body.calendarId,
+      await userRef.set(
+        {
+          calendarMappings: {
+            [body.brandId]: {
+              integrationBrandId: body.integrationBrandId,
+              accountKey: body.accountKey,
+              calendarId: body.calendarId,
+            },
+          },
         },
-      });
+        { merge: true },
+      );
     }
 
     // Return updated mappings
@@ -97,6 +102,7 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     console.error("Calendar mappings PUT error:", err);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    const msg = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ error: msg }, { status: 500 });
   }
 }

@@ -195,7 +195,10 @@ export async function setCalendarMapping(
     },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(`Failed to save calendar mapping: ${res.status}`);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error((errBody as { error?: string }).error || `Failed to save calendar mapping: ${res.status}`);
+  }
   const data = (await res.json()) as { mappings: CalendarMappings };
   return data.mappings;
 }
