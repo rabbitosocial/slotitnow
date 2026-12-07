@@ -495,7 +495,7 @@ function Inner() {
         id, hostUid: host.uid, brandId: brandId || host.brandId || null,
         eventTypeId: et.id, guestName: gName.trim(), guestEmail: gEmail.trim(),
         guestTimezone: tz, startTime: Timestamp.fromDate(start), endTime: Timestamp.fromDate(end),
-        status: "confirmed", cancelToken: nanoid(32), notes: gNote.trim() || undefined,
+        status: "confirmed", cancelToken: nanoid(32), ...(gNote.trim() ? { notes: gNote.trim() } : {}),
         createdAt: Timestamp.now(),
       });
 

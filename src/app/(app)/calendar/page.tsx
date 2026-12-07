@@ -31,9 +31,15 @@ import {
 } from "firebase/firestore";
 import { db } from "@/lib/firestore";
 import type { Booking } from "@/lib/types";
-import { getGoogleCalendarAuthUrl, syncGoogleCalendar } from "@/lib/api/google-calendar";
+import {
+  getGoogleCalendarAuthUrl,
+  syncGoogleCalendar,
+} from "@/lib/api/google-calendar";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
-import { EventEditorModal } from "@/components/meetings/EventEditorModal";
+import {
+  EventEditorModal,
+  type EditableEvent,
+} from "@/components/meetings/EventEditorModal";
 import { toast } from "sonner";
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import "./calendar-theme.css";
@@ -53,16 +59,8 @@ const EVENT_COLORS: Record<string, string> = {
   rescheduled: "#FF9800",
 };
 
-interface CalendarEvent {
-  id: string;
-  title: string;
-  start: Date;
-  end: Date;
-  status: string;
-  guestEmail: string;
-  calendarColor?: string;
-  source: "slotit" | "crm";
-}
+// Use EditableEvent as the calendar event type (compatible with react-big-calendar)
+type CalendarEvent = EditableEvent;
 
 export default function CalendarPage() {
   const { profile } = useAuth();
@@ -74,6 +72,9 @@ export default function CalendarPage() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorStart, setEditorStart] = useState<Date | null>(null);
   const [editorEnd, setEditorEnd] = useState<Date | null>(null);
+  const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(
+    null,
+  );
   const [connectingCalendar, setConnectingCalendar] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
@@ -86,9 +87,15 @@ export default function CalendarPage() {
 
   // 1) Fetch SlotIt bookings from Firestore
   const { data: firestoreBookings = [] } = useQuery({
-    queryKey: ["bookings", "calendar", profile?.uid, date.getFullYear(), date.getMonth()],
+    queryKey: [
+      "bookings",
+      "calendar",
+      profile?.uid,
+      date.getFullYear(),
+      date.getMonth(),
+    ],
     enabled: !!profile?.uid,
-    retry: false, // Don't retry — fails fast if index is missing
+    retry: false,
     queryFn: async () => {
       const from = new Date(date.getFullYear(), date.getMonth() - 1, 1);
       const to = new Date(date.getFullYear(), date.getMonth() + 2, 0);
@@ -97,60 +104,59 @@ export default function CalendarPage() {
         where("hostUid", "==", profile!.uid),
         where("startTime", ">=", Timestamp.fromDate(from)),
         where("startTime", "<=", Timestamp.fromDate(to)),
-        orderBy("startTime", "asc")
+        orderBy("startTime", "asc"),
       );
       const snap = await getDocs(q);
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Booking);
     },
   });
 
-  // 2) Fetch CRM meetings (Google Calendar synced) across all brands via CRM API
-  const { data: crmMeetings = [], isLoading: loadingMeetings } = useQuery({
-    queryKey: ["meetings", "calendar", brandIds, date.getFullYear(), date.getMonth()],
+  // 2) Fetch CRM meetings across all brands — keep brandId association
+  const { data: brandMeetings = [], isLoading: loadingMeetings } = useQuery({
+    queryKey: [
+      "meetings",
+      "calendar",
+      brandIds,
+      date.getFullYear(),
+      date.getMonth(),
+    ],
     enabled: brandIds.length > 0,
     queryFn: async () => {
-      // Compute the visible grid range for the month view (Sunday-start)
+      // Visible grid range for the month view (Sunday-start)
       const monthStart = new Date(date.getFullYear(), date.getMonth(), 1);
       const gridStart = new Date(monthStart);
-      gridStart.setDate(1 - monthStart.getDay()); // back to preceding Sunday
+      gridStart.setDate(1 - monthStart.getDay());
       gridStart.setHours(0, 0, 0, 0);
 
       const monthEnd = new Date(date.getFullYear(), date.getMonth() + 1, 0);
       const gridEnd = new Date(monthEnd);
-      gridEnd.setDate(monthEnd.getDate() + (6 - monthEnd.getDay())); // forward to Saturday
+      gridEnd.setDate(monthEnd.getDate() + (6 - monthEnd.getDay()));
       gridEnd.setHours(23, 59, 59, 999);
-
-      const from = gridStart;
-      const to = gridEnd;
 
       const results = await Promise.all(
         brandIds.map(async (brandId) => {
           try {
-            return await listMeetings({
+            const res = await listMeetings({
               brandId,
-              from: from.toISOString(),
-              to: to.toISOString(),
+              from: gridStart.toISOString(),
+              to: gridEnd.toISOString(),
               limit: 2000,
               direction: "asc",
               orderBy: "startTime",
             });
+            return { brandId, meetings: res.data ?? [] };
           } catch (err) {
             console.error(`[Calendar] CRM error for ${brandId}:`, err);
-            return { data: [] as Meeting[] };
+            return { brandId, meetings: [] as Meeting[] };
           }
-        })
+        }),
       );
 
-      const allMeetings = results.flatMap((r) => r.data ?? []);
-      return allMeetings;
+      return results;
     },
   });
 
-  // Only block on CRM meetings loading — bookings query may fail
-  // (e.g. missing Firestore index) and shouldn't hold up the page
   const isLoading = loadingMeetings;
-
-
 
   // Merge both sources into calendar events
   const events: CalendarEvent[] = useMemo(() => {
@@ -165,57 +171,82 @@ export default function CalendarPage() {
       source: "slotit" as const,
     }));
 
-    // CRM meetings (Google Calendar etc.)
-    // Guard: some CRM responses may have startTime as a Timestamp object
-    // instead of ISO string. Parse safely and skip invalid dates.
+    // CRM meetings (Google Calendar etc.) — now with brandId
     const crmEvents: CalendarEvent[] = [];
-    for (const m of crmMeetings) {
-      const rawStart = m.startTime;
-      const rawEnd = m.endTime;
-      // Handle Firestore Timestamp objects ({_seconds, _nanoseconds}) or ISO strings
-      const startDate = typeof rawStart === "string"
-        ? new Date(rawStart)
-        : rawStart && typeof rawStart === "object" && "_seconds" in (rawStart as Record<string, unknown>)
-          ? new Date((rawStart as unknown as { _seconds: number })._seconds * 1000)
-          : new Date(rawStart as string);
-      const endDate = rawEnd
-        ? typeof rawEnd === "string"
-          ? new Date(rawEnd)
-          : rawEnd && typeof rawEnd === "object" && "_seconds" in (rawEnd as Record<string, unknown>)
-            ? new Date((rawEnd as unknown as { _seconds: number })._seconds * 1000)
-            : new Date(rawEnd as string)
-        : new Date(startDate.getTime() + 30 * 60000);
+    for (const { brandId, meetings } of brandMeetings) {
+      for (const m of meetings) {
+        const rawStart = m.startTime;
+        const rawEnd = m.endTime;
+        const startDate =
+          typeof rawStart === "string"
+            ? new Date(rawStart)
+            : rawStart &&
+                typeof rawStart === "object" &&
+                "_seconds" in (rawStart as Record<string, unknown>)
+              ? new Date(
+                  (rawStart as unknown as { _seconds: number })._seconds *
+                    1000,
+                )
+              : new Date(rawStart as string);
+        const endDate = rawEnd
+          ? typeof rawEnd === "string"
+            ? new Date(rawEnd)
+            : rawEnd &&
+                typeof rawEnd === "object" &&
+                "_seconds" in (rawEnd as Record<string, unknown>)
+              ? new Date(
+                  (rawEnd as unknown as { _seconds: number })._seconds *
+                    1000,
+                )
+              : new Date(rawEnd as string)
+          : new Date(startDate.getTime() + 30 * 60_000);
 
-      // Skip events with invalid dates
-      if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-        console.warn("[Calendar] Skipping meeting with invalid date:", m.meetingId, rawStart, rawEnd);
-        continue;
+        if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+          console.warn(
+            "[Calendar] Skipping meeting with invalid date:",
+            m.meetingId,
+            rawStart,
+            rawEnd,
+          );
+          continue;
+        }
+
+        crmEvents.push({
+          id: m.meetingId,
+          title: m.title || m.guestName || "Meeting",
+          start: startDate,
+          end: endDate,
+          status: m.status === "canceled" ? "cancelled" : "confirmed",
+          guestEmail: m.guestEmail || "",
+          calendarColor: m.calendarColor,
+          source: "crm" as const,
+          // Extra fields for editing
+          brandId,
+          accountKey: m.accountKey,
+          accountEmail: m.accountEmail,
+          calendarId: m.calendarId,
+          calendarName: m.calendarName,
+          externalId: m.externalId,
+          location: m.location,
+          meetLink: m.meetLink,
+          timezone: m.timezone,
+          recurringEventId: m.recurringEventId,
+        });
       }
-
-      crmEvents.push({
-        id: m.meetingId,
-        title: m.title || m.guestName || "Meeting",
-        start: startDate,
-        end: endDate,
-        status: m.status === "canceled" ? "cancelled" : "confirmed",
-        guestEmail: m.guestEmail || "",
-        calendarColor: m.calendarColor,
-        source: "crm" as const,
-      });
     }
 
     // Deduplicate: if a CRM meeting has a matching googleEventId in a booking, prefer CRM
     const googleEventIds = new Set(
       firestoreBookings
         .filter((b) => b.googleEventId)
-        .map((b) => b.googleEventId)
+        .map((b) => b.googleEventId),
     );
     const dedupedCrm = crmEvents.filter(
-      (e) => !googleEventIds.has(e.id)
+      (e) => !googleEventIds.has(e.id),
     );
 
     return [...slotitEvents, ...dedupedCrm];
-  }, [firestoreBookings, crmMeetings]);
+  }, [firestoreBookings, brandMeetings]);
 
   const eventPropGetter = useCallback(
     (event: CalendarEvent) => ({
@@ -228,28 +259,49 @@ export default function CalendarPage() {
               : event.calendarColor || EVENT_COLORS.confirmed || "#E39C43",
         color: "#fff",
         borderRadius: "4px",
-        border: event.source === "slotit" ? "2px solid #E39C43" : "none",
+        border:
+          event.source === "slotit" ? "2px solid #E39C43" : "none",
         fontSize: "0.8rem",
+        cursor: "pointer",
       },
     }),
-    []
+    [],
   );
 
-  const handleNavigate = useCallback((newDate: Date) => setDate(newDate), []);
+  const handleNavigate = useCallback(
+    (newDate: Date) => setDate(newDate),
+    [],
+  );
   const handleView = useCallback((newView: View) => setView(newView), []);
 
-  // Click on a slot to create a new event
+  // Click on a slot → create new event
   const handleSelectSlot = useCallback((slotInfo: SlotInfo) => {
+    setSelectedEvent(null);
     setEditorStart(slotInfo.start);
     setEditorEnd(slotInfo.end);
     setEditorOpen(true);
   }, []);
 
-  // Open new event modal (FAB)
-  function openNewEvent() {
+  // Click on an event → view / edit
+  const handleSelectEvent = useCallback((event: CalendarEvent) => {
+    setSelectedEvent(event);
     setEditorStart(null);
     setEditorEnd(null);
     setEditorOpen(true);
+  }, []);
+
+  // Open new event modal (FAB)
+  function openNewEvent() {
+    setSelectedEvent(null);
+    setEditorStart(null);
+    setEditorEnd(null);
+    setEditorOpen(true);
+  }
+
+  // Close editor
+  function closeEditor() {
+    setEditorOpen(false);
+    setSelectedEvent(null);
   }
 
   // Google Calendar OAuth connect
@@ -266,7 +318,7 @@ export default function CalendarPage() {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Couldn't start Google Calendar connection"
+          : "Couldn't start Google Calendar connection",
       );
     } finally {
       setConnectingCalendar(false);
@@ -278,10 +330,12 @@ export default function CalendarPage() {
     setSyncing(true);
     try {
       const syncs = brandIds.map((brandId) =>
-        syncGoogleCalendar({ brandId }).catch(() => null)
+        syncGoogleCalendar({ brandId }).catch(() => null),
       );
       await Promise.all(syncs);
-      await queryClient.invalidateQueries({ queryKey: ["meetings", "calendar"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["meetings", "calendar"],
+      });
       toast.success("Calendars synced");
     } catch {
       toast.error("Failed to sync calendars");
@@ -290,7 +344,17 @@ export default function CalendarPage() {
     }
   }
 
-  // Stable toolbar component — avoids re-creating on every render
+  // Invalidate queries after edit/delete
+  function handleEventSaved() {
+    void queryClient.invalidateQueries({
+      queryKey: ["bookings", "calendar"],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["meetings", "calendar"],
+    });
+  }
+
+  // Stable toolbar component
   const calendarComponents = useMemo(
     () => ({
       toolbar: (props: ToolbarProps<CalendarEvent, object>) => (
@@ -352,17 +416,14 @@ export default function CalendarPage() {
     );
   }
 
-
-
   return (
     <div className="flex flex-col flex-1 min-h-0 h-full">
-
       <div className="flex items-center justify-between mb-3">
         <div>
           <h2 className="text-2xl font-bold">Calendar</h2>
         </div>
         <div className="flex gap-3 items-center flex-wrap">
-          {/* Sync Calendars button */}
+          {/* Sync Calendars */}
           <button
             onClick={() => void handleSyncCalendars()}
             disabled={syncing}
@@ -375,7 +436,7 @@ export default function CalendarPage() {
             )}
             Sync
           </button>
-          {/* Connect Calendar button */}
+          {/* Connect Calendar */}
           <button
             onClick={() => void handleConnectCalendar()}
             disabled={connectingCalendar}
@@ -397,7 +458,10 @@ export default function CalendarPage() {
           {/* Legend */}
           <div className="flex gap-4 flex-wrap">
             {Object.entries(EVENT_COLORS).map(([status, color]) => (
-              <div key={status} className="flex items-center gap-1.5 text-xs">
+              <div
+                key={status}
+                className="flex items-center gap-1.5 text-xs"
+              >
                 <div
                   className="w-3 h-3 rounded-full"
                   style={{ backgroundColor: color }}
@@ -423,6 +487,7 @@ export default function CalendarPage() {
           onNavigate={handleNavigate}
           onView={handleView}
           onSelectSlot={handleSelectSlot}
+          onSelectEvent={handleSelectEvent}
           selectable
           eventPropGetter={eventPropGetter}
           views={[Views.MONTH, Views.WEEK, Views.DAY, Views.AGENDA]}
@@ -440,22 +505,16 @@ export default function CalendarPage() {
         <Plus className="w-6 h-6" />
       </button>
 
-      {/* Event Editor Modal */}
+      {/* Event Editor Modal — create or edit */}
       {editorOpen && (
         <EventEditorModal
           open={editorOpen}
-          onClose={() => setEditorOpen(false)}
-          hostUid={profile?.uid || ""}
+          onClose={closeEditor}
+          brandIds={brandIds}
+          editEvent={selectedEvent}
           defaultStart={editorStart}
           defaultEnd={editorEnd}
-          onSaved={() => {
-            void queryClient.invalidateQueries({
-              queryKey: ["bookings", "calendar"],
-            });
-            void queryClient.invalidateQueries({
-              queryKey: ["meetings", "calendar"],
-            });
-          }}
+          onSaved={handleEventSaved}
         />
       )}
     </div>
