@@ -116,7 +116,7 @@ function talkNowStart(): Date {
   return r;
 }
 
-interface Slot { start: Date; end: Date; label: string; }
+interface Slot { start: Date; end: Date; label: string; status: 'available' | 'busy'; }
 interface BusyInterval { start: Date; end: Date; }
 
 function openSlots(
@@ -150,7 +150,10 @@ function openSlots(
     const calBusy = busyTimes.some((bt) =>
       isBefore(cursor, bt.end) && isAfter(end, bt.start)
     );
-    if (!past && !conflict && !calBusy) slots.push({ start: cursor, end, label: fmtTime(cursor) });
+    if (!past) {
+      const status: 'available' | 'busy' = (conflict || calBusy) ? 'busy' : 'available';
+      slots.push({ start: cursor, end, label: fmtTime(cursor), status });
+    }
     cursor = addMinutes(cursor, step);
   }
   return slots;
@@ -306,7 +309,7 @@ function Inner() {
         if (!firstDay && activeEt) {
           for (let i = 0; i < 60; i++) {
             const c = addDays(today, i);
-            if (openSlots(c, activeEt, rules, bks, calBusy).length > 0) { firstDay = c; break; }
+            if (openSlots(c, activeEt, rules, bks, calBusy).some(s => s.status === 'available')) { firstDay = c; break; }
           }
         }
         if (!firstDay) firstDay = today;
@@ -318,7 +321,7 @@ function Inner() {
         if (pDate && pTime && activeEt && firstDay) {
           const slots = openSlots(firstDay, activeEt, rules, bks, calBusy);
           const [tH, tM] = pTime.split(":").map(Number);
-          const match = slots.find((s) => s.start.getHours() === tH && s.start.getMinutes() === tM);
+          const match = slots.find((s) => s.status === 'available' && s.start.getHours() === tH && s.start.getMinutes() === tM);
           if (match) { setSelSlot(match); setStep("details"); }
         }
       } catch (e) { console.error(e); setNotFound(true); }
@@ -355,7 +358,7 @@ function Inner() {
   const hasOpen = useCallback((d: Date) => {
     if (isBefore(startOfDay(d), startOfDay(new Date()))) return false;
     if (!selEt) return false;
-    return openSlots(d, selEt, avail, bookings, busyTimes).length > 0;
+    return openSlots(d, selEt, avail, bookings, busyTimes).some(s => s.status === 'available');
   }, [selEt, avail, bookings, busyTimes]);
 
   const slots = useMemo(() => {
@@ -375,7 +378,7 @@ function Inner() {
       const c = addDays(today, i);
       if (selDate && isSameDay(c, selDate)) continue;
       const s = openSlots(c, selEt, avail, bookings, busyTimes);
-      if (s.length > 0) return { date: c, label: format(c, "EEEE, MMM d") };
+      if (s.some(sl => sl.status === 'available')) return { date: c, label: format(c, "EEEE, MMM d") };
     }
     return null;
   }, [selEt, selDate, avail, bookings, busyTimes, slots]);
@@ -995,17 +998,24 @@ function Inner() {
         </p>
         <div className="grid grid-cols-4 gap-2 max-[380px]:grid-cols-3">
           {items.map((s) => {
-            const hov = hovSlot === s.start.getTime();
+            const isBusy = s.status === 'busy';
+            const hov = !isBusy && hovSlot === s.start.getTime();
             return (
-              <button key={s.start.toISOString()} onClick={() => pickSlot(s)}
-                onMouseEnter={() => setHovSlot(s.start.getTime())}
+              <button key={s.start.toISOString()}
+                onClick={() => !isBusy && pickSlot(s)}
+                onMouseEnter={() => !isBusy && setHovSlot(s.start.getTime())}
                 onMouseLeave={() => setHovSlot(null)}
+                disabled={isBusy}
                 className="rounded-xl transition-all"
                 style={{
                   minHeight: 48, fontWeight: 600, fontSize: 15, fontFamily: "Inter, sans-serif",
                   fontVariantNumeric: "tabular-nums",
                   border: hov ? `1.5px solid ${AMBER}` : `1.5px solid ${BORDER}`,
-                  color: SECONDARY, background: "white", cursor: "pointer",
+                  color: isBusy ? DISABLED_TEXT : SECONDARY,
+                  background: isBusy ? '#FAFAF8' : 'white',
+                  cursor: isBusy ? 'default' : 'pointer',
+                  textDecoration: isBusy ? 'line-through' : 'none',
+                  opacity: isBusy ? 0.6 : 1,
                 }}>
                 {s.label}
               </button>
