@@ -18,7 +18,7 @@ import { adminAuth, adminDb } from "./firebase-admin";
 
 // Token exchange must use the RABBITO project's API key (where users & CRM live),
 // not slotitnow's client key, so the ID token is valid for the CRM API.
-const CRM_FIREBASE_API_KEY = process.env.CRM_FIREBASE_API_KEY || "AIzaSyDkg2sgh5tS2kWw_rP5Hx4JOu6w0t9Ed3M";
+const CRM_FIREBASE_API_KEY = process.env.CRM_FIREBASE_API_KEY!;
 const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
 /**
