@@ -32,6 +32,7 @@ import {
   type EditableEvent,
 } from "@/components/meetings/EventEditorModal";
 import { toast } from "sonner";
+import { useUserBrands } from "@/lib/hooks/use-brand";
 import "react-big-calendar/lib/css/react-big-calendar.css";
 import "./calendar-theme.css";
 
@@ -73,12 +74,16 @@ export default function CalendarPage() {
     new Set(),
   );
 
-  // All brand IDs the user has access to
-  const brandIds = profile?.brands?.length
-    ? profile.brands
-    : profile?.brandId
-      ? [profile.brandId]
-      : [];
+  // All brand IDs the user has access to (source of truth: usersblogs collection)
+  const { brands: userBlogs } = useUserBrands();
+  const brandIds = useMemo(() => {
+    const set = new Set<string>();
+    if (profile?.brandId) set.add(profile.brandId);
+    for (const blog of userBlogs) {
+      if (blog.slug) set.add(blog.slug);
+    }
+    return Array.from(set);
+  }, [profile?.brandId, userBlogs]);
 
   // 1) Fetch SlotIt bookings via API
   const { data: firestoreBookings = [] } = useQuery({
