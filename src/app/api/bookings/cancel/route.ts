@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     // Delete Google Calendar event if one was created
     if (booking.googleEventId && booking.calendarBrandId && booking.calendarAccountKey && booking.calendarId) {
       try {
-        await deleteCalendarEvent({
+        await deleteCalendarEvent(hostUid, {
           brandId: booking.calendarBrandId as string,
           accountKey: booking.calendarAccountKey as string,
           calendarId: booking.calendarId as string,
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
           const startTime = booking.startTime.toDate() as Date;
           const { format } = await import("date-fns");
 
-          await sendGmail({
+          await sendGmail(hostUid, {
             brandId: gmailResult.brandId,
             to: host.email as string,
             subject: `Cancelled: ${booking.guestName} — ${format(startTime, "EEEE, MMMM d")}`,
