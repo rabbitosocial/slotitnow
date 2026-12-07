@@ -196,6 +196,7 @@ function Inner() {
     name?: string; logo?: string;
     primaryColor?: string; secondaryColor?: string; accentColor?: string;
     signatureName?: string; signatureTitle?: string;
+    website?: string; websiteUrl?: string; url?: string;
   } | null>(null);
 
   /* ---- ui ---- */
@@ -256,6 +257,9 @@ function Inner() {
                   accentColor: data.accentColor || undefined,
                   signatureName: data.signatureName || undefined,
                   signatureTitle: data.signatureTitle || undefined,
+                  website: data.website || undefined,
+                  websiteUrl: data.websiteUrl || undefined,
+                  url: data.url || undefined,
                 });
               }
             })
@@ -1076,7 +1080,7 @@ function Inner() {
 /*  Footer                                                             */
 /* ------------------------------------------------------------------ */
 
-function Footer({ brand }: { brand?: { name?: string; logo?: string } | null }) {
+function Footer({ brand }: { brand?: { name?: string; logo?: string; website?: string; websiteUrl?: string; url?: string } | null }) {
   return (
     <div className="text-center mt-6 mb-4">
       <div className="inline-flex items-center gap-2 flex-wrap justify-center"
@@ -1097,14 +1101,19 @@ function Footer({ brand }: { brand?: { name?: string; logo?: string } | null }) 
         {brand?.name && (
           <>
             <span style={{ color: DISABLED_TEXT }}>·</span>
-            <span className="inline-flex items-center gap-1.5">
+            <a
+              href={brand.website ?? brand.websiteUrl ?? brand.url ?? "https://rabbito.social"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 hover:opacity-80 transition"
+            >
               <span>Powered by</span>
               {brand.logo && (
                 <img src={brand.logo} alt={brand.name} width={18} height={18}
                   className="rounded-full object-contain" style={{ border: `1px solid ${BORDER}` }} />
               )}
               <span style={{ fontWeight: 700, color: INK }}>{brand.name}</span>
-            </span>
+            </a>
           </>
         )}
       </div>
