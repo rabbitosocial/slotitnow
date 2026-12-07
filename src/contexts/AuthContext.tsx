@@ -57,8 +57,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {
-        const p = await fetchProfile(firebaseUser.uid);
-        setProfile(p);
+        try {
+          const p = await fetchProfile(firebaseUser.uid);
+          setProfile(p);
+        } catch (err) {
+          console.error("[Auth] Failed to fetch profile:", err);
+          setProfile(null);
+        }
       } else {
         setProfile(null);
       }
