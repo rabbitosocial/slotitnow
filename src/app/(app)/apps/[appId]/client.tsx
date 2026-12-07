@@ -39,6 +39,19 @@ const APP_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   gmail: Mail,
 };
 
+/** Brand color palette for visual mapping */
+const BRAND_COLORS: Record<string, { bg: string; text: string; dot: string }> = {
+  mazrnow:  { bg: "bg-purple-100 dark:bg-purple-900/40", text: "text-purple-700 dark:text-purple-300", dot: "bg-purple-500" },
+  choudhry: { bg: "bg-blue-100 dark:bg-blue-900/40",   text: "text-blue-700 dark:text-blue-300",   dot: "bg-blue-500" },
+  media:    { bg: "bg-green-100 dark:bg-green-900/40",  text: "text-green-700 dark:text-green-300",  dot: "bg-green-500" },
+  rabbito:  { bg: "bg-orange-100 dark:bg-orange-900/40",text: "text-orange-700 dark:text-orange-300",dot: "bg-orange-500" },
+  hbhm:     { bg: "bg-rose-100 dark:bg-rose-900/40",   text: "text-rose-700 dark:text-rose-300",   dot: "bg-rose-500" },
+};
+const DEFAULT_BRAND_COLOR = { bg: "bg-gray-100 dark:bg-gray-800", text: "text-gray-700 dark:text-gray-300", dot: "bg-gray-500" };
+function brandColor(brandId: string) {
+  return BRAND_COLORS[brandId] || DEFAULT_BRAND_COLOR;
+}
+
 export default function AppDetailClient({
   params,
 }: {
@@ -255,9 +268,17 @@ export default function AppDetailClient({
                   {/* Account header */}
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold truncate">
-                        {account.email}
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold truncate">
+                          {account.email}
+                        </p>
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded-full ${brandColor(account.brandId).bg} ${brandColor(account.brandId).text}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${brandColor(account.brandId).dot}`} />
+                          {account.brandId}
+                        </span>
+                      </div>
                       <p className="text-xs text-muted-foreground">
                         {enabledCount} of {totalCount} calendar
                         {totalCount !== 1 ? "s" : ""} on
