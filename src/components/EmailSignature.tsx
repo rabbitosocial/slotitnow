@@ -12,6 +12,9 @@ import {
   Loader2,
   Mail,
   RefreshCw,
+  Pencil,
+  X,
+  Save,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -215,6 +218,32 @@ function generateSignatureHtml(f: SignatureProfile): string {
 }
 
 // ---------------------------------------------------------------------------
+// Editable field row
+// ---------------------------------------------------------------------------
+
+function EditField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs font-medium text-muted-foreground">{label}</label>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full px-2.5 py-1.5 text-sm rounded-md border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main Component
 // ---------------------------------------------------------------------------
 
@@ -227,6 +256,9 @@ export default function EmailSignature() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [copied, setCopied] = useState<"html" | "rich" | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState<SignatureProfile | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const brandIds = useMemo(() => {
     if (!profile) return [];
@@ -288,6 +320,8 @@ export default function EmailSignature() {
     if (!user || !selectedSlug) return;
     let cancelled = false;
     setLoading(true);
+    setEditing(false);
+    setEditDraft(null);
 
     (async () => {
       try {
@@ -379,6 +413,8 @@ export default function EmailSignature() {
   const handleRefresh = useCallback(async () => {
     if (!user || !selectedSlug || syncing) return;
     setSyncing(true);
+    setEditing(false);
+    setEditDraft(null);
     try {
       await doSync(selectedSlug, sigProfile);
       toast.success("Synced from brand");
@@ -390,9 +426,46 @@ export default function EmailSignature() {
     }
   }, [user, selectedSlug, sigProfile, syncing, doSync]);
 
+  const handleEditToggle = useCallback(() => {
+    if (editing) {
+      setEditing(false);
+      setEditDraft(null);
+    } else if (sigProfile) {
+      setEditDraft({ ...sigProfile });
+      setEditing(true);
+    }
+  }, [editing, sigProfile]);
+
+  const handleSaveEdits = useCallback(async () => {
+    if (!user || !selectedSlug || !editDraft) return;
+    setSaving(true);
+    try {
+      await saveSignature(user.uid, selectedSlug, editDraft);
+      setSigProfile(editDraft);
+      setEditing(false);
+      setEditDraft(null);
+      toast.success("Signature updated");
+    } catch (err) {
+      console.error("Save failed:", err);
+      toast.error("Failed to save");
+    } finally {
+      setSaving(false);
+    }
+  }, [user, selectedSlug, editDraft]);
+
+  const updateDraftField = useCallback(
+    (field: keyof SignatureProfile, value: string) => {
+      setEditDraft((prev) => (prev ? { ...prev, [field]: value } : prev));
+    },
+    [],
+  );
+
   const signatureHtml = useMemo(
-    () => (sigProfile ? generateSignatureHtml(sigProfile) : ""),
-    [sigProfile],
+    () => {
+      const src = editing && editDraft ? editDraft : sigProfile;
+      return src ? generateSignatureHtml(src) : "";
+    },
+    [sigProfile, editing, editDraft],
   );
 
   const copyRichSignature = useCallback(async () => {
@@ -432,16 +505,35 @@ export default function EmailSignature() {
           <Mail className="w-5 h-5 text-primary" />
           <h3 className="text-lg font-semibold">Email Signature</h3>
         </div>
-        <button
-          onClick={handleRefresh}
-          disabled={syncing || loading}
-          className="p-1.5 text-muted-foreground hover:text-foreground transition disabled:opacity-50 rounded-md hover:bg-muted"
-          title="Sync from brand settings"
-        >
-          <RefreshCw
-            className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`}
-          />
-        </button>
+        <div className="flex items-center gap-1">
+          {sigProfile && !loading && (
+            <button
+              onClick={handleEditToggle}
+              className={`p-1.5 transition rounded-md hover:bg-muted ${
+                editing
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+              title={editing ? "Cancel editing" : "Edit signature"}
+            >
+              {editing ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <Pencil className="w-4 h-4" />
+              )}
+            </button>
+          )}
+          <button
+            onClick={handleRefresh}
+            disabled={syncing || loading}
+            className="p-1.5 text-muted-foreground hover:text-foreground transition disabled:opacity-50 rounded-md hover:bg-muted"
+            title="Sync from brand settings"
+          >
+            <RefreshCw
+              className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`}
+            />
+          </button>
+        </div>
       </div>
 
       {/* Brand pills */}
@@ -506,6 +598,78 @@ export default function EmailSignature() {
 
             <div dangerouslySetInnerHTML={{ __html: signatureHtml }} />
           </div>
+
+          {/* Edit fields — shown when editing */}
+          {editing && editDraft && (
+            <div className="mt-4 space-y-3">
+              <EditField
+                label="Full Name"
+                value={editDraft.fullName}
+                onChange={(v) => updateDraftField("fullName", v)}
+              />
+              <EditField
+                label="Title"
+                value={editDraft.title}
+                onChange={(v) => updateDraftField("title", v)}
+              />
+              <EditField
+                label="Brand Name"
+                value={editDraft.brandName}
+                onChange={(v) => updateDraftField("brandName", v)}
+              />
+              <EditField
+                label="Website"
+                value={editDraft.website}
+                onChange={(v) => updateDraftField("website", v)}
+              />
+              <EditField
+                label="Slogan"
+                value={editDraft.slogan}
+                onChange={(v) => updateDraftField("slogan", v)}
+              />
+              <EditField
+                label="Logo URL"
+                value={editDraft.logo}
+                onChange={(v) => updateDraftField("logo", v)}
+              />
+              <EditField
+                label="Primary Color"
+                value={editDraft.primaryColor}
+                onChange={(v) => updateDraftField("primaryColor", v)}
+              />
+              <EditField
+                label="Booking Link"
+                value={editDraft.bookingLink}
+                onChange={(v) => updateDraftField("bookingLink", v)}
+              />
+              <EditField
+                label="Booking Text"
+                value={editDraft.bookingText}
+                onChange={(v) => updateDraftField("bookingText", v)}
+              />
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  onClick={handleEditToggle}
+                  className="px-3 py-1.5 text-sm rounded-md border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveEdits}
+                  disabled={saving}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition disabled:opacity-50"
+                >
+                  {saving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  Save
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="text-center py-8 text-muted-foreground text-sm">
