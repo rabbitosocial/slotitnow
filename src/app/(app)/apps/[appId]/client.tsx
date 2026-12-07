@@ -47,8 +47,10 @@ export default function AppDetailClient({
   const queryClient = useQueryClient();
   const app = getApp(appId);
 
-  const brandId = profile?.brandId || profile?.brands?.[0] || "";
+  const primaryBrandId = profile?.brandId || profile?.brands?.[0] || "";
   const status = useAppStatus(app?.provider ?? "google-calendar");
+  // For new connections use primary brand; for mutations on existing ones use the connected brand
+  const connectedBrandId = status.brandId || primaryBrandId;
 
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -83,17 +85,17 @@ export default function AppDetailClient({
 
   // ── Connect ──
   async function handleConnect() {
-    if (!brandId) {
+    if (!primaryBrandId) {
       toast.error("No brand configured — please contact support.");
       return;
     }
     setConnecting(true);
     try {
       if (app!.provider === "google-calendar") {
-        const { authUrl } = await getGoogleCalendarAuthUrl(brandId);
+        const { authUrl } = await getGoogleCalendarAuthUrl(primaryBrandId);
         window.open(authUrl, "_blank");
       } else {
-        const { authUrl } = await getGmailAuthUrl(brandId);
+        const { authUrl } = await getGmailAuthUrl(primaryBrandId);
         window.open(authUrl, "_blank");
       }
       toast.info("Complete the sign-in in the new tab, then come back here.");
@@ -108,19 +110,19 @@ export default function AppDetailClient({
 
   // ── Disconnect ──
   async function handleDisconnect() {
-    if (!brandId) return;
+    if (!connectedBrandId) return;
     setDisconnecting(true);
     try {
       if (app!.provider === "google-calendar") {
         const account = status.calendarStatus?.accounts?.[0];
         if (account) {
           await disconnectGoogleCalendarAccount({
-            brandId,
+            brandId: connectedBrandId,
             accountKey: account.accountKey,
           });
         }
       } else {
-        await disconnectGmail({ brandId });
+        await disconnectGmail({ brandId: connectedBrandId });
       }
       refetchAll();
       toast.success(`${app!.name} disconnected`);
@@ -135,11 +137,11 @@ export default function AppDetailClient({
 
   // ── Refresh calendars ──
   async function handleRefreshCalendars(account: GoogleCalendarAccount) {
-    if (!brandId) return;
+    if (!connectedBrandId) return;
     setRefreshing(true);
     try {
       await refreshGoogleCalendarCalendars({
-        brandId,
+        brandId: connectedBrandId,
         accountKey: account.accountKey,
       });
       refetchAll();
@@ -159,13 +161,13 @@ export default function AppDetailClient({
     calendarId: string,
     currentlyEnabled: boolean,
   ) {
-    if (!brandId) return;
+    if (!connectedBrandId) return;
     const enabledIds = account.calendars
       .filter((c) => (c.id === calendarId ? !currentlyEnabled : c.enabled))
       .map((c) => c.id);
     try {
       await setGoogleCalendarEnabled({
-        brandId,
+        brandId: connectedBrandId,
         accountKey: account.accountKey,
         enabledCalendarIds: enabledIds,
       });

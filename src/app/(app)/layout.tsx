@@ -25,7 +25,7 @@ const sidebarItems = [
   { href: "/overview", label: "Overview", icon: LayoutDashboard },
   { href: "/events", label: "Meeting Types", icon: Sparkles },
   { href: "/calendar", label: "Calendar", icon: Calendar },
-  { href: "/apps", label: "Apps", icon: Store },
+  { href: "/apps", label: "App Store", icon: Store },
   { href: "/settings", label: "Settings", icon: Settings },
   { href: "/billing", label: "Billing", icon: CreditCard },
 ];
