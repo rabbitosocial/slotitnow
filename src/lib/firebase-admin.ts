@@ -18,13 +18,7 @@ function getAdminApp() {
   }
 
   // ADC fallback (works in Firebase App Hosting)
-  // serviceAccountId tells the Admin SDK to sign custom tokens as the
-  // rabbito project's Admin SDK SA (via IAM signBlob), so the resulting
-  // tokens pass signInWithCustomToken against the rabbito API key.
-  return initializeApp({
-    projectId: "rabbito",
-    serviceAccountId: "firebase-adminsdk-9e67i@rabbito.iam.gserviceaccount.com",
-  });
+  return initializeApp({ projectId: "rabbito" });
 }
 
 const adminApp = getAdminApp();
