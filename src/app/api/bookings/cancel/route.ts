@@ -79,6 +79,9 @@ export async function POST(req: NextRequest) {
                 <p style="color:#6B5A4A;font-size:12px;margin-top:24px;">
                   Scheduled with <a href="https://slotitnow.com" style="color:#1B1B1B;font-weight:600;text-decoration:none;">Slot<span style="color:#B47A26;">It</span></a>
                 </p>
+                <p style="color:#9A8C7A;font-size:11px;margin:6px 0 0;">
+                  Bringing creative power to everyone. <a href="https://rabbito.social" style="color:#6B5A4A;font-weight:600;text-decoration:none;">Rabbito</a>
+                </p>
               </div>
             </div>`,
             replyTo: booking.guestEmail as string,

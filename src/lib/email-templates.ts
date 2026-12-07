@@ -48,7 +48,9 @@ const STYLES = `
   .btn-container { text-align: center; margin: 24px 0 16px; }
   .btn-row { text-align: center; margin: 16px 0; }
   .footer { text-align: center; margin-top: 24px; }
-  .footer-text { color: #6B5A4A; font-size: 12px; }
+  .footer-text { color: #6B5A4A; font-size: 12px; margin: 0 0 6px; }
+  .footer-rabbito { color: #9A8C7A; font-size: 11px; margin: 0; }
+  .footer-rabbito a { color: #6B5A4A; font-weight: 600; text-decoration: none; }
   .footer-brand { color: #1B1B1B; font-weight: 600; text-decoration: none; }
   .footer-it { color: #B47A26; }
   .divider { height: 1px; background: #F3E8D2; margin: 20px 0; }
@@ -99,6 +101,7 @@ export function guestConfirmationEmail(data: BookingEmailData): { subject: strin
   <p class="body-text" style="font-size:13px;color:#6B5A4A;">We'll send a reminder before it starts. If you need to make changes, use the links above or reply to this email.</p>
   <div class="footer">
     <p class="footer-text">Scheduled with <a href="https://slotitnow.com" class="footer-brand">Slot<span class="footer-it">It</span></a></p>
+    <p class="footer-rabbito">Bringing creative power to everyone. <a href="https://rabbito.social">Rabbito</a></p>
   </div>
 </div></div></body></html>`;
 
@@ -137,6 +140,7 @@ export function hostNotificationEmail(data: BookingEmailData): { subject: string
   ${meetButton}
   <div class="footer">
     <p class="footer-text">Scheduled with <a href="https://slotitnow.com" class="footer-brand">Slot<span class="footer-it">It</span></a></p>
+    <p class="footer-rabbito">Bringing creative power to everyone. <a href="https://rabbito.social">Rabbito</a></p>
   </div>
 </div></div></body></html>`;
 
@@ -160,6 +164,7 @@ export function nowModeGuestEmail(data: BookingEmailData): { subject: string; ht
   <p class="body-text" style="font-size:13px;color:#6B5A4A;">${escapeHtml(data.hostFirstName)} will join in about 5 minutes.</p>
   <div class="footer">
     <p class="footer-text">Scheduled with <a href="https://slotitnow.com" class="footer-brand">Slot<span class="footer-it">It</span></a></p>
+    <p class="footer-rabbito">Bringing creative power to everyone. <a href="https://rabbito.social">Rabbito</a></p>
   </div>
 </div></div></body></html>`;
 
