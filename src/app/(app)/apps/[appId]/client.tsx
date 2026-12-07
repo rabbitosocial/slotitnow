@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { useQueryClient } from "@tanstack/react-query";
 import { getApp } from "@/lib/app-store";
+import GoogleCalendarIcon from "@/components/icons/GoogleCalendarIcon";
 import {
   useAppStatus,
   type CalendarAccountWithBrand,
@@ -34,9 +35,9 @@ import {
 // Gmail actions
 import { getGmailAuthUrl, disconnectGmail } from "@/lib/api/gmail";
 
-/** Integration icons — SVG images for branded ones, Lucide fallback */
-const APP_IMAGE_ICONS: Record<string, string> = {
-  "google-calendar": "/integrations/google-calendar.svg",
+/** App icon components — branded SVGs for known apps, Lucide fallback */
+const APP_ICON_COMPONENTS: Record<string, React.ComponentType<{ size?: number }>> = {
+  "google-calendar": GoogleCalendarIcon,
 };
 const APP_LUCIDE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   gmail: Mail,
@@ -98,7 +99,7 @@ export default function AppDetailClient({
     );
   }
 
-  const imageSrc = APP_IMAGE_ICONS[app.id];
+  const BrandedIcon = APP_ICON_COMPONENTS[app.id];
   const LucideIcon = APP_LUCIDE_ICONS[app.id] ?? Store;
 
   // ── Connect / Add account ──
@@ -220,15 +221,15 @@ export default function AppDetailClient({
       {/* Hero card */}
       <div className="bg-card border border-border rounded-xl p-6">
         <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-          <div
-            className={`w-16 h-16 rounded-2xl ${app.iconBg} flex items-center justify-center shrink-0`}
-          >
-            {imageSrc ? (
-              <img src={imageSrc} alt={app.name} width={36} height={36} />
-            ) : (
+          {BrandedIcon ? (
+            <div className="w-16 h-16 flex items-center justify-center shrink-0">
+              <BrandedIcon size={56} />
+            </div>
+          ) : (
+            <div className={`w-16 h-16 rounded-2xl ${app.iconBg} flex items-center justify-center shrink-0`}>
               <LucideIcon className={`w-8 h-8 ${app.iconColor}`} />
-            )}
-          </div>
+            </div>
+          )}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
               <h2 className="text-2xl font-bold">{app.name}</h2>

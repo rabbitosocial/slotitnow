@@ -11,10 +11,11 @@ import {
 } from "lucide-react";
 import { APP_STORE, type AppDefinition } from "@/lib/app-store";
 import { useAllAppStatuses, type AppStatus } from "@/lib/hooks/use-app-status";
+import GoogleCalendarIcon from "@/components/icons/GoogleCalendarIcon";
 
-/** Branded SVG icons (served from /public/integrations/) */
-const APP_IMAGE_ICONS: Record<string, string> = {
-  "google-calendar": "/integrations/google-calendar.svg",
+/** Branded icon components for known apps */
+const APP_ICON_COMPONENTS: Record<string, React.ComponentType<{ size?: number }>> = {
+  "google-calendar": GoogleCalendarIcon,
 };
 /** Fallback Lucide icons */
 const APP_LUCIDE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -34,7 +35,7 @@ function AppCard({
   app: AppDefinition;
   status: AppStatus;
 }) {
-  const imageSrc = APP_IMAGE_ICONS[app.id];
+  const BrandedIcon = APP_ICON_COMPONENTS[app.id];
   const LucideIcon = APP_LUCIDE_ICONS[app.id] ?? Store;
   return (
     <Link
@@ -43,15 +44,15 @@ function AppCard({
     >
       {/* Header row */}
       <div className="flex items-start gap-4">
-        <div
-          className={`w-12 h-12 rounded-xl ${app.iconBg} flex items-center justify-center shrink-0`}
-        >
-          {imageSrc ? (
-            <img src={imageSrc} alt={app.name} width={28} height={28} />
-          ) : (
+        {BrandedIcon ? (
+          <div className="w-12 h-12 flex items-center justify-center shrink-0">
+            <BrandedIcon size={44} />
+          </div>
+        ) : (
+          <div className={`w-12 h-12 rounded-xl ${app.iconBg} flex items-center justify-center shrink-0`}>
             <LucideIcon className={`w-6 h-6 ${app.iconColor}`} />
-          )}
-        </div>
+          </div>
+        )}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold truncate">{app.name}</h3>
