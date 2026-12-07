@@ -96,35 +96,55 @@ export async function POST(req: NextRequest) {
     let calCalendarId: string | null = null;
 
     // ─── 4. GOOGLE CALENDAR ───────────────────────────────────────
-    // Search ALL user brands to find which one has Calendar connected
+    // Check for an explicit brand → calendar mapping first, then fall back
     try {
-      const calResult = await findConnectedCalendar(hostUid, bookingBrandId);
+      // Look up explicit brand → calendar mapping from user settings
+      const calendarMappings = host.calendarMappings as
+        | Record<string, { integrationBrandId: string; accountKey: string; calendarId: string }>
+        | undefined;
+      const mapping = calendarMappings?.[bookingBrandId];
 
-      if (calResult) {
-        const { brandId: calBrand, status: calStatus } = calResult;
-        calendarBrandId = calBrand;
+      if (mapping) {
+        // Use the explicit mapping
+        console.log(
+          `[Calendar] Using explicit mapping for brand=${bookingBrandId}: integration=${mapping.integrationBrandId} account=${mapping.accountKey} calendar=${mapping.calendarId}`,
+        );
+        calendarBrandId = mapping.integrationBrandId;
+        calAccountKey = mapping.accountKey;
+        calCalendarId = mapping.calendarId;
+      } else {
+        // Fall back to searching all brands for any connected calendar
+        const calResult = await findConnectedCalendar(hostUid, bookingBrandId);
 
-        // Find a writable primary calendar
-        let targetAccount: string | null = null;
-        let targetCalendar: string | null = null;
+        if (calResult) {
+          const { brandId: calBrand, status: calStatus } = calResult;
+          calendarBrandId = calBrand;
 
-        for (const acc of calStatus.accounts) {
-          for (const cal of acc.calendars) {
-            if (cal.enabled && (cal.accessRole === "owner" || cal.accessRole === "writer")) {
-              if (cal.primary || !targetCalendar) {
-                targetAccount = acc.accountKey;
-                targetCalendar = cal.id;
-                if (cal.primary) break;
+          // Find a writable primary calendar
+          let targetAccount: string | null = null;
+          let targetCalendar: string | null = null;
+
+          for (const acc of calStatus.accounts) {
+            for (const cal of acc.calendars) {
+              if (cal.enabled && (cal.accessRole === "owner" || cal.accessRole === "writer")) {
+                if (cal.primary || !targetCalendar) {
+                  targetAccount = acc.accountKey;
+                  targetCalendar = cal.id;
+                  if (cal.primary) break;
+                }
               }
             }
+            if (targetCalendar) break;
           }
-          if (targetCalendar) break;
-        }
 
-        if (targetAccount && targetCalendar) {
           calAccountKey = targetAccount;
           calCalendarId = targetCalendar;
+        } else {
+          console.log("[Calendar] No connected calendar found across any brand");
+        }
+      }
 
+      if (calAccountKey && calCalendarId && calendarBrandId) {
           const description = [
             `Booking with ${booking.guestName} (${booking.guestEmail})`,
             booking.notes ? `\nNote: ${booking.notes}` : "",
@@ -133,13 +153,13 @@ export async function POST(req: NextRequest) {
           ].join("");
 
           console.log(
-            `[Calendar] Creating event on brand=${calBrand} account=${targetAccount} calendar=${targetCalendar}`,
+            `[Calendar] Creating event on brand=${calendarBrandId} account=${calAccountKey} calendar=${calCalendarId}`,
           );
 
           const eventResult = await createCalendarEvent(hostUid, {
-            brandId: calBrand,
-            accountKey: targetAccount,
-            calendarId: targetCalendar,
+            brandId: calendarBrandId,
+            accountKey: calAccountKey,
+            calendarId: calCalendarId,
             title: `${meetingName} — ${booking.guestName}`,
             description,
             start: startTime.toISOString(),
@@ -159,9 +179,6 @@ export async function POST(req: NextRequest) {
             null;
           googleEventId = eventResult?.eventId || null;
           calendarCreated = true;
-        }
-      } else {
-        console.log("[Calendar] No connected calendar found across any brand");
       }
     } catch (err) {
       console.error("Calendar integration error:", err);

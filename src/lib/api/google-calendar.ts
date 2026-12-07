@@ -159,6 +159,56 @@ export async function deleteGoogleCalendarEvent(input: {
   });
 }
 
+// ─── Brand → Calendar Mapping ─────────────────────────────────────────
+
+export interface CalendarMapping {
+  integrationBrandId: string;
+  accountKey: string;
+  calendarId: string;
+}
+
+export type CalendarMappings = Record<string, CalendarMapping>;
+
+/** Fetch all brand → calendar mappings for the current user. */
+export async function getCalendarMappings(): Promise<CalendarMappings> {
+  const res = await fetch("/api/calendar/mappings", {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) throw new Error(`Failed to fetch calendar mappings: ${res.status}`);
+  const data = (await res.json()) as { mappings: CalendarMappings };
+  return data.mappings;
+}
+
+/** Save or clear a brand → calendar mapping. */
+export async function setCalendarMapping(
+  brandId: string,
+  mapping: CalendarMapping | null,
+): Promise<CalendarMappings> {
+  const body = mapping
+    ? { brandId, ...mapping }
+    : { brandId, clear: true };
+  const res = await fetch("/api/calendar/mappings", {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authHeaders()),
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Failed to save calendar mapping: ${res.status}`);
+  const data = (await res.json()) as { mappings: CalendarMappings };
+  return data.mappings;
+}
+
+/** Build auth headers for direct SlotIt API calls (not CRM). */
+async function authHeaders(): Promise<Record<string, string>> {
+  const { auth } = await import("@/lib/firebase");
+  const user = auth.currentUser;
+  if (!user) return {};
+  const token = await user.getIdToken();
+  return { Authorization: `Bearer ${token}` };
+}
+
 // Writable calendars across all connected accounts (accessRole owner/writer),
 // for the event editor's calendar picker.
 export function writableCalendars(

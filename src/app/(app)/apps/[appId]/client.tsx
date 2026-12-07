@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState, useCallback, useEffect } from "react";
+import { use, useState, useCallback, useEffect, useMemo } from "react";
 import Link from "next/link";
 
 import {
@@ -23,6 +23,12 @@ import {
   useAppStatus,
   type CalendarAccountWithBrand,
 } from "@/lib/hooks/use-app-status";
+import {
+  getCalendarMappings,
+  setCalendarMapping,
+  type CalendarMappings,
+  type CalendarMapping,
+} from "@/lib/api/google-calendar";
 
 // Google Calendar actions
 import {
@@ -73,6 +79,27 @@ export default function AppDetailClient({
   const [connecting, setConnecting] = useState(false);
   const [disconnectingKey, setDisconnectingKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  const [calendarMappings, setCalendarMappings] = useState<CalendarMappings>({});
+  const [savingMapping, setSavingMapping] = useState<string | null>(null);
+
+  // All brands the user has
+  const userBrandIds = useMemo(() => {
+    const set = new Set<string>();
+    if (profile?.brandId) set.add(profile.brandId);
+    if (profile?.brands) {
+      for (const b of profile.brands) {
+        if (b) set.add(b);
+      }
+    }
+    return Array.from(set);
+  }, [profile?.brandId, profile?.brands]);
+
+  // Fetch calendar mappings on mount
+  useEffect(() => {
+    getCalendarMappings()
+      .then(setCalendarMappings)
+      .catch(() => {}); // silent — not critical on first load
+  }, []);
 
   // Refetch on window focus (OAuth popup return)
   const refetchAll = useCallback(() => {
@@ -429,6 +456,37 @@ export default function AppDetailClient({
         </ul>
       </div>
 
+      {/* Booking Calendar Mapping */}
+      {app.provider === "google-calendar" &&
+        status.connected &&
+        calAccounts.length > 0 &&
+        userBrandIds.length > 0 && (
+          <BookingCalendarSection
+            userBrandIds={userBrandIds}
+            calendarAccounts={calAccounts}
+            calendarMappings={calendarMappings}
+            savingMapping={savingMapping}
+            onMapBrand={async (brandId, mapping) => {
+              setSavingMapping(brandId);
+              try {
+                const updated = await setCalendarMapping(brandId, mapping);
+                setCalendarMappings(updated);
+                toast.success(
+                  mapping
+                    ? `Booking calendar set for ${brandId}`
+                    : `Booking calendar cleared for ${brandId}`,
+                );
+              } catch (err) {
+                toast.error(
+                  err instanceof Error ? err.message : "Failed to save mapping",
+                );
+              } finally {
+                setSavingMapping(null);
+              }
+            }}
+          />
+        )}
+
       {/* CRM cross-link hint */}
       <div className="mt-5 px-1">
         <p className="text-xs text-muted-foreground leading-relaxed">
@@ -436,6 +494,138 @@ export default function AppDetailClient({
           connected {app.name} there, it appears connected here automatically —
           and vice versa.
         </p>
+      </div>
+    </div>
+  );
+}
+
+// ── Booking Calendar Mapping Section ────────────────────────────────
+
+interface WritableCalendarOption {
+  /** Composite key: integrationBrandId|accountKey|calendarId */
+  value: string;
+  label: string;
+  color?: string;
+  integrationBrandId: string;
+  accountKey: string;
+  calendarId: string;
+}
+
+function BookingCalendarSection({
+  userBrandIds,
+  calendarAccounts,
+  calendarMappings,
+  savingMapping,
+  onMapBrand,
+}: {
+  userBrandIds: string[];
+  calendarAccounts: CalendarAccountWithBrand[];
+  calendarMappings: CalendarMappings;
+  savingMapping: string | null;
+  onMapBrand: (brandId: string, mapping: CalendarMapping | null) => void;
+}) {
+  // Build a flat list of all writable calendars across all accounts
+  const writableOptions = useMemo<WritableCalendarOption[]>(() => {
+    const opts: WritableCalendarOption[] = [];
+    for (const acc of calendarAccounts) {
+      for (const cal of acc.calendars) {
+        if (!cal.enabled) continue;
+        if (cal.accessRole !== "owner" && cal.accessRole !== "writer") continue;
+        const label = cal.primary
+          ? `${acc.email} (primary)`
+          : `${cal.summary || cal.displayName || cal.id} · ${acc.email}`;
+        opts.push({
+          value: `${acc.brandId}|${acc.accountKey}|${cal.id}`,
+          label,
+          color: cal.backgroundColor || cal.color,
+          integrationBrandId: acc.brandId,
+          accountKey: acc.accountKey,
+          calendarId: cal.id,
+        });
+      }
+    }
+    return opts;
+  }, [calendarAccounts]);
+
+  if (writableOptions.length === 0) return null;
+
+  function selectedValue(brandId: string): string {
+    const m = calendarMappings[brandId];
+    if (!m) return "";
+    return `${m.integrationBrandId}|${m.accountKey}|${m.calendarId}`;
+  }
+
+  function handleChange(brandId: string, value: string) {
+    if (!value) {
+      onMapBrand(brandId, null);
+      return;
+    }
+    const opt = writableOptions.find((o) => o.value === value);
+    if (!opt) return;
+    onMapBrand(brandId, {
+      integrationBrandId: opt.integrationBrandId,
+      accountKey: opt.accountKey,
+      calendarId: opt.calendarId,
+    });
+  }
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-6 mt-5">
+      <h3 className="text-lg font-semibold mb-1">Booking Calendar</h3>
+      <p className="text-sm text-muted-foreground mb-5">
+        Choose which calendar new bookings go to for each brand.
+      </p>
+
+      <div className="space-y-4">
+        {userBrandIds.map((brandId) => {
+          const bc = brandColor(brandId);
+          const isSaving = savingMapping === brandId;
+          const current = selectedValue(brandId);
+
+          return (
+            <div key={brandId} className="flex items-center gap-3">
+              {/* Brand badge */}
+              <span
+                className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-full min-w-[80px] justify-center ${bc.bg} ${bc.text}`}
+              >
+                <span className={`w-2 h-2 rounded-full ${bc.dot}`} />
+                {brandId}
+              </span>
+
+              {/* Calendar dropdown */}
+              <div className="relative flex-1">
+                <select
+                  value={current}
+                  onChange={(e) => handleChange(brandId, e.target.value)}
+                  disabled={isSaving}
+                  className="w-full text-sm bg-background border border-border rounded-lg px-3 py-2 pr-8 appearance-none cursor-pointer hover:border-primary/50 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <option value="">Auto (first available)</option>
+                  {writableOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                {/* Chevron */}
+                <svg
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </div>
+
+              {/* Saving spinner */}
+              {isSaving && (
+                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground shrink-0" />
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
