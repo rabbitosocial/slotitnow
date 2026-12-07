@@ -197,6 +197,10 @@ function Inner() {
   const [notFound, setNotFound] = useState(false);
   const [brandId, setBrandId] = useState<string | null>(null);
   const [busyTimes, setBusyTimes] = useState<BusyInterval[]>([]);
+  const [brand, setBrand] = useState<{
+    name?: string; logo?: string;
+    primaryColor?: string; secondaryColor?: string; accentColor?: string;
+  } | null>(null);
 
   /* ---- ui ---- */
   const [step, setStep] = useState<Step>("pick");
@@ -241,7 +245,26 @@ function Inner() {
         const d = snap.docs[0].data();
         const profile = { ...d, uid: snap.docs[0].id } as UserProfile;
         setHost(profile);
-        setBrandId(mb || profile.brandId || null);
+        const resolvedBrandId = mb || profile.brandId || null;
+        setBrandId(resolvedBrandId);
+
+        // Fetch brand branding (logo, colors, name) for the resolved brand
+        if (resolvedBrandId) {
+          fetch(`/api/brand?brandId=${encodeURIComponent(resolvedBrandId)}`)
+            .then((r) => r.ok ? r.json() : null)
+            .then((data) => {
+              if (data && (data.logo || data.primaryColor || data.name)) {
+                setBrand({
+                  name: data.name || undefined,
+                  logo: data.logo || undefined,
+                  primaryColor: data.primaryColor || undefined,
+                  secondaryColor: data.secondaryColor || undefined,
+                  accentColor: data.accentColor || undefined,
+                });
+              }
+            })
+            .catch(() => {}); // non-critical
+        }
 
         const etSnap = await getDocs(collection(db, "users", profile.uid, "eventTypes"));
         const ets = etSnap.docs.map((x) => {
@@ -596,11 +619,19 @@ function Inner() {
     </div>
   );
 
+  /* ---- Brand-derived accent color ---- */
+  const brandAccent = brand?.primaryColor || AMBER;
+  const brandAccentBg = brand?.primaryColor ? `${brand.primaryColor}18` : AVATAR_BG;
+
   /* ---- shared: host header ---- */
   const header = (
     <div className="px-7 pt-7 pb-5" style={{ borderBottom: `1.5px solid ${BORDER_LIGHT}` }}>
       <div className="flex items-center gap-4">
-        {host.avatarUrl ? (
+        {/* Brand logo takes priority over user avatar */}
+        {brand?.logo ? (
+          <Image src={brand.logo} alt={brand.name || host.displayName} width={60} height={60}
+            className="w-[60px] h-[60px] rounded-full object-contain shrink-0" style={{ border: `1.5px solid ${BORDER}`, background: "#fff" }} />
+        ) : host.avatarUrl ? (
           <Image src={host.avatarUrl} alt={host.displayName} width={60} height={60}
             className="w-[60px] h-[60px] rounded-full object-cover shrink-0" style={{ border: `1.5px solid ${BORDER}` }} />
         ) : (
@@ -613,7 +644,12 @@ function Inner() {
           <h1 style={{ fontSize: 22, fontWeight: 800, color: INK, fontFamily: "Inter, sans-serif", letterSpacing: "-0.02em" }}>
             {host.displayName}
           </h1>
-          {host.bio && <p style={{ fontSize: 15, color: SECONDARY, fontFamily: "Inter, sans-serif" }}>{host.bio}</p>}
+          {brand?.name && brand.name !== host.displayName && (
+            <p style={{ fontSize: 14, fontWeight: 600, color: brandAccent, fontFamily: "Inter, sans-serif" }}>
+              {brand.name}
+            </p>
+          )}
+          {host.bio && <p style={{ fontSize: 15, color: SECONDARY, fontFamily: "Inter, sans-serif", marginTop: brand?.name ? 2 : 0 }}>{host.bio}</p>}
         </div>
       </div>
     </div>
@@ -663,7 +699,7 @@ function Inner() {
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-2 rounded-2xl font-bold transition-transform active:scale-[0.97]"
                   style={{
-                    background: isNowMode ? GREEN : AMBER,
+                    background: isNowMode ? GREEN : brandAccent,
                     color: "#fff",
                     fontSize: 17,
                     fontWeight: 800,
@@ -700,7 +736,7 @@ function Inner() {
             <div className="px-7 py-6 space-y-5" style={{ animation: "fadeSlideUp 200ms ease-out" }}>
               {/* Summary bar */}
               <div className="flex items-center gap-3 rounded-2xl p-4" style={{ background: PAGE_BG, border: `1.5px solid ${BORDER}` }}>
-                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: AMBER }}>
+                <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style={{ background: brandAccent }}>
                   <Calendar className="w-5 h-5 text-white" />
                 </div>
                 <div className="flex-1 min-w-0">
@@ -717,7 +753,7 @@ function Inner() {
                   </p>
                 </div>
                 <button onClick={goBack} className="underline underline-offset-2 text-sm shrink-0"
-                  style={{ color: AMBER_DEEP, fontWeight: 600, fontFamily: "Inter, sans-serif" }}>
+                  style={{ color: brandAccent, fontWeight: 600, fontFamily: "Inter, sans-serif" }}>
                   Change
                 </button>
               </div>
@@ -734,7 +770,7 @@ function Inner() {
                   className="w-full rounded-xl px-4 bg-white outline-none transition"
                   style={{ border: `1.5px solid ${errField === "name" ? RED : BORDER}`, minHeight: 48, fontSize: 16,
                     color: INK, fontFamily: "Inter, sans-serif" }}
-                  onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${AMBER}, 0 0 0 3px white`}
+                  onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${brandAccent}, 0 0 0 3px white`}
                   onBlur={(e) => e.currentTarget.style.boxShadow = "none"} />
               </div>
 
@@ -750,14 +786,14 @@ function Inner() {
                   className="w-full rounded-xl px-4 bg-white outline-none transition"
                   style={{ border: `1.5px solid ${errField === "email" ? RED : BORDER}`, minHeight: 48, fontSize: 16,
                     color: INK, fontFamily: "Inter, sans-serif" }}
-                  onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${AMBER}, 0 0 0 3px white`}
+                  onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${brandAccent}, 0 0 0 3px white`}
                   onBlur={(e) => e.currentTarget.style.boxShadow = "none"} />
               </div>
 
               {/* Note toggle */}
               {!showNote ? (
                 <button onClick={() => setShowNote(true)} className="text-sm underline underline-offset-2"
-                  style={{ color: AMBER_DEEP, fontWeight: 600, fontFamily: "Inter, sans-serif" }}>
+                  style={{ color: brandAccent, fontWeight: 600, fontFamily: "Inter, sans-serif" }}>
                   + Add a note for {firstName}
                 </button>
               ) : (
@@ -769,7 +805,7 @@ function Inner() {
                   <textarea id="guest-note" rows={2} value={gNote} onChange={(e) => setGNote(e.target.value)}
                     className="w-full rounded-xl px-4 py-3 bg-white outline-none transition resize-none"
                     style={{ border: `1.5px solid ${BORDER}`, fontSize: 16, color: INK, fontFamily: "Inter, sans-serif" }}
-                    onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${AMBER}, 0 0 0 3px white`}
+                    onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${brandAccent}, 0 0 0 3px white`}
                     onBlur={(e) => e.currentTarget.style.boxShadow = "none"} />
                 </div>
               )}
@@ -785,7 +821,7 @@ function Inner() {
               <button onClick={() => void submit()}
                 className="w-full flex items-center justify-center gap-2 text-white rounded-full transition"
                 style={{ minHeight: 52, background: INK, fontSize: 16, fontWeight: 700, fontFamily: "Inter, sans-serif" }}
-                onMouseEnter={(e) => e.currentTarget.style.background = AMBER_DEEP}
+                onMouseEnter={(e) => e.currentTarget.style.background = brandAccent}
                 onMouseLeave={(e) => e.currentTarget.style.background = INK}>
                 {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {submitting ? "Booking…" : mode === "now" ? "Start the call" : "Slot it in"}
@@ -914,7 +950,7 @@ function Inner() {
                     </span>
                     <span style={{ fontWeight: 800, fontSize: 16, fontVariantNumeric: "tabular-nums" }}>{format(d, "d")}</span>
                     {/* Dot */}
-                    {open && !sel && <div className="absolute bottom-1.5 w-[5px] h-[5px] rounded-full" style={{ background: AMBER }} />}
+                    {open && !sel && <div className="absolute bottom-1.5 w-[5px] h-[5px] rounded-full" style={{ background: brandAccent }} />}
                     {sel && <div className="absolute bottom-1.5 w-[5px] h-[5px] rounded-full" style={{ background: AVATAR_BG }} />}
                   </button>
                 );
@@ -954,7 +990,7 @@ function Inner() {
                 <span>Times in {tzCity(tz)} ({tzAbbr(tz)})</span>
                 <span style={{ color: HINT }}>·</span>
                 <button onClick={() => setShowTz(!showTz)} className="underline underline-offset-2"
-                  style={{ color: AMBER_DEEP, fontWeight: 600 }}>
+                  style={{ color: brandAccent, fontWeight: 600 }}>
                   Change
                 </button>
               </div>
@@ -966,13 +1002,13 @@ function Inner() {
                   onChange={(e) => setTzSearch(e.target.value)} autoFocus
                   className="w-full rounded-xl px-4 bg-white outline-none"
                   style={{ border: `1.5px solid ${BORDER}`, minHeight: 44, fontSize: 14, color: INK, fontFamily: "Inter, sans-serif" }}
-                  onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${AMBER}, 0 0 0 3px white`}
+                  onFocus={(e) => e.currentTarget.style.boxShadow = `0 0 0 2px ${brandAccent}, 0 0 0 3px white`}
                   onBlur={(e) => e.currentTarget.style.boxShadow = "none"} />
                 <div className="max-h-48 overflow-y-auto rounded-xl" style={{ border: `1.5px solid ${BORDER}` }}>
                   {COMMON_TZ.filter((t) => !tzSearch || t.toLowerCase().includes(tzSearch.toLowerCase())).map((t) => (
                     <button key={t} onClick={() => { setTz(t); setShowTz(false); setTzSearch(""); }}
                       className="w-full text-left px-4 py-2.5 transition-colors"
-                      style={{ fontSize: 14, color: t === tz ? AMBER : INK, fontWeight: t === tz ? 700 : 400,
+                      style={{ fontSize: 14, color: t === tz ? brandAccent : INK, fontWeight: t === tz ? 700 : 400,
                         fontFamily: "Inter, sans-serif", background: t === tz ? PAGE_BG : "white" }}>
                       {tzCity(t)} ({tzAbbr(t)})
                     </button>
@@ -1010,7 +1046,7 @@ function Inner() {
                 style={{
                   minHeight: 48, fontWeight: 600, fontSize: 15, fontFamily: "Inter, sans-serif",
                   fontVariantNumeric: "tabular-nums",
-                  border: hov ? `1.5px solid ${AMBER}` : `1.5px solid ${BORDER}`,
+                  border: hov ? `1.5px solid ${brandAccent}` : `1.5px solid ${BORDER}`,
                   color: isBusy ? DISABLED_TEXT : SECONDARY,
                   background: isBusy ? '#FAFAF8' : 'white',
                   cursor: isBusy ? 'default' : 'pointer',
