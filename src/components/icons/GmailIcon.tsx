@@ -1,33 +1,17 @@
-/** Official-style Gmail icon — inline SVG for crisp rendering at any size. */
+/** Modern Gmail "M" logo — the 2020+ Google brand icon. */
 export default function GmailIcon({ size = 40 }: { size?: number }) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 48 48"
+      viewBox="52 42 88 66"
       width={size}
       height={size}
     >
-      {/* Envelope body */}
-      <path
-        fill="#4CAF50"
-        d="M45,16.2l-5,2.75l-5,4.75L35,40h7c1.657,0,3-1.343,3-3V16.2z"
-      />
-      <path
-        fill="#1E88E5"
-        d="M3,16.2l3.614,1.71L13,23.7V40H6c-1.657,0-3-1.343-3-3V16.2z"
-      />
-      <polygon
-        fill="#E53935"
-        points="35,11.2 24,19.45 13,11.2 13,23.7 24,31.95 35,23.7"
-      />
-      <path
-        fill="#C62828"
-        d="M3,12.298V16.2l10,7.5V11.2L9.876,8.859C9.132,8.301,8.228,8,7.298,8h0C4.924,8,3,9.924,3,12.298z"
-      />
-      <path
-        fill="#FBC02D"
-        d="M45,12.298V16.2l-10,7.5V11.2l3.124-2.341C38.868,8.301,39.772,8,40.702,8h0 C43.076,8,45,9.924,45,12.298z"
-      />
+      <path fill="#4285f4" d="M58 108h14V74L52 59v43c0 3.32 2.69 6 6 6" />
+      <path fill="#34a853" d="M120 108h14c3.32 0 6-2.69 6-6V59l-20 15" />
+      <path fill="#fbbc04" d="M120 48v26l20-15v-8c0-7.42-8.47-11.65-14.4-7.2" />
+      <path fill="#ea4335" d="M72 74V48l24 18 24-18v26L96 92" />
+      <path fill="#c5221f" d="M52 51v8l20 15V48l-5.6-4.2c-5.94-4.45-14.4-.22-14.4 7.2" />
     </svg>
   );
 }
