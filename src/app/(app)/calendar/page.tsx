@@ -267,8 +267,19 @@ export default function CalendarPage() {
       (e) => !googleEventIds.has(e.id),
     );
 
+    // Deduplicate across brands: same Google account may be connected to
+    // multiple brands, producing identical events. Keep the first occurrence
+    // (the brand whose fetch resolved first — usually the primary brand).
+    const seenExternal = new Set<string>();
+    const crossBrandDeduped = dedupedCrm.filter((e) => {
+      if (!e.externalId) return true; // slotit / no external id — keep
+      if (seenExternal.has(e.externalId)) return false;
+      seenExternal.add(e.externalId);
+      return true;
+    });
+
     // Hide cancelled / canceled events
-    const all = [...slotitEvents, ...dedupedCrm];
+    const all = [...slotitEvents, ...crossBrandDeduped];
     return all.filter(
       (e) => e.status !== "cancelled" && e.status !== "canceled",
     );
