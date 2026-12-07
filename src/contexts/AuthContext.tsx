@@ -55,16 +55,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Listen to auth state
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setUser(firebaseUser);
       if (firebaseUser) {
         try {
           const p = await fetchProfile(firebaseUser.uid);
+          setUser(firebaseUser);
           setProfile(p);
         } catch (err) {
           console.error("[Auth] Failed to fetch profile:", err);
+          // Can't load profile — sign them out so they don't land in a broken dashboard
+          await firebaseSignOut(auth);
+          setUser(null);
           setProfile(null);
         }
       } else {
+        setUser(null);
         setProfile(null);
       }
       setLoading(false);
