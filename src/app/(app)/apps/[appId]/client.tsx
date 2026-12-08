@@ -99,6 +99,7 @@ export default function AppDetailClient({
   const [connectBrandId, setConnectBrandId] = useState("");
   const [disconnectingKey, setDisconnectingKey] = useState<string | null>(null);
   const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  const [syncingKey, setSyncingKey] = useState<string | null>(null);
   const [calendarMappings, setCalendarMappings] = useState<CalendarMappings>({});
   const [gmailMappings, setGmailMappingsState] = useState<GmailMappings>({});
   const [savingMapping, setSavingMapping] = useState<string | null>(null);
@@ -283,7 +284,7 @@ export default function AppDetailClient({
 
   // ── Sync calendar events into CRM ──
   async function handleSyncCalendar(account: CalendarAccountWithBrand) {
-    setRefreshingKey(account.accountKey);
+    setSyncingKey(account.accountKey);
     try {
       await syncGoogleCalendar({
         brandId: account.brandId,
@@ -296,7 +297,7 @@ export default function AppDetailClient({
         err instanceof Error ? err.message : "Failed to sync",
       );
     } finally {
-      setRefreshingKey(null);
+      setSyncingKey(null);
     }
   }
 
@@ -382,6 +383,7 @@ export default function AppDetailClient({
               ).length;
               const totalCount = account.calendars.length;
               const isRefreshing = refreshingKey === account.accountKey;
+              const isSyncing = syncingKey === account.accountKey;
               const isDisconnecting =
                 disconnectingKey === account.accountKey;
 
@@ -406,15 +408,27 @@ export default function AppDetailClient({
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         onClick={() => handleSyncCalendar(account)}
+                        disabled={isSyncing}
+                        className="flex items-center gap-1.5 text-xs font-medium border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition disabled:opacity-50"
+                      >
+                        {isSyncing ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        )}
+                        Sync with Calendars
+                      </button>
+                      <button
+                        onClick={() => handleRefreshCalendars(account)}
                         disabled={isRefreshing}
                         className="flex items-center gap-1.5 text-xs font-medium border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition disabled:opacity-50"
                       >
                         {isRefreshing ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : (
-                          <RefreshCw className="w-3.5 h-3.5" />
+                          <RotateCcw className="w-3.5 h-3.5" />
                         )}
-                        Sync with Calendars
+                        Refresh
                       </button>
                       <button
                         onClick={() => handleDisconnectAccount(account)}
