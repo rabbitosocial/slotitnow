@@ -35,6 +35,7 @@ import Image from "next/image";
 import type { Booking } from "@/lib/types";
 import {
   getGoogleCalendarAuthUrl,
+  getGoogleCalendarStatus,
   syncGoogleCalendar,
 } from "@/lib/api/google-calendar";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
@@ -156,6 +157,11 @@ export default function CalendarPage() {
       const results = await Promise.all(
         brandIds.map(async (brandId) => {
           try {
+            // Skip brands with no connected Google Calendar accounts
+            const status = await getGoogleCalendarStatus(brandId);
+            if (!status.accounts || status.accounts.length === 0) {
+              return { brandId, meetings: [] as Meeting[] };
+            }
             const res = await listMeetings({
               brandId,
               from: gridStart.toISOString(),
@@ -268,10 +274,18 @@ export default function CalendarPage() {
     );
 
     // Deduplicate across brands: same Google account may be connected to
-    // multiple brands, producing identical events. Keep the first occurrence
-    // (the brand whose fetch resolved first — usually the primary brand).
+    // multiple brands, producing identical events. Prefer the user's own
+    // brand so edits route through a brand with active accounts.
+    const primaryBrand = profile?.brandId;
+    const sortedCrm = primaryBrand
+      ? [...dedupedCrm].sort((a, b) => {
+          const aOwn = a.brandId === primaryBrand ? 0 : 1;
+          const bOwn = b.brandId === primaryBrand ? 0 : 1;
+          return aOwn - bOwn;
+        })
+      : dedupedCrm;
     const seenExternal = new Set<string>();
-    const crossBrandDeduped = dedupedCrm.filter((e) => {
+    const crossBrandDeduped = sortedCrm.filter((e) => {
       if (!e.externalId) return true; // slotit / no external id — keep
       if (seenExternal.has(e.externalId)) return false;
       seenExternal.add(e.externalId);
