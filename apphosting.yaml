@@ -20,3 +20,5 @@ env:
     secret: STRIPE_WEBHOOK_SECRET
   - variable: MEETINGS_API_URL
     value: https://us-central1-rabbito.cloudfunctions.net/meetings
+  - variable: NEXT_PUBLIC_GA_MEASUREMENT_ID
+    value: G-7SZ2B0M48J
