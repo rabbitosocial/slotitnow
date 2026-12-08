@@ -2,8 +2,13 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-
 import { fetchBrandData, fetchUserBlogs } from "@/lib/api/brand";
+import {
+  uploadGmailSignature,
+  saveSignatureSettings,
+  getSignatureSettings,
+} from "@/lib/api/gmail";
+import type { AvailabilityRule, EventType } from "@/lib/types";
 import {
   Copy,
   Code,
@@ -14,12 +19,18 @@ import {
   Pencil,
   X,
   Save,
+  Upload,
+  Clock,
+  MousePointerClick,
+  AlignLeft,
 } from "lucide-react";
 import { toast } from "sonner";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+type SignatureStyle = "simple" | "with-times" | "button";
 
 interface SignatureProfile {
   logo: string;
@@ -32,6 +43,19 @@ interface SignatureProfile {
   bookingLink: string;
   bookingText: string;
   lastSynced: number;
+}
+
+interface SignatureToggles {
+  showLogo: boolean;
+  showBookingLink: boolean;
+  showSlotIt: boolean;
+}
+
+interface TimeSlot {
+  date: string; // "Mon, Dec 9"
+  time: string; // "10:00 AM"
+  isoDate: string; // "2024-12-09"
+  isoTime: string; // "10:00"
 }
 
 interface BrandMeta {
@@ -47,24 +71,17 @@ interface CachedBrands {
 }
 
 // ---------------------------------------------------------------------------
-// LocalStorage helpers (replaces Firestore cache)
+// LocalStorage helpers
 // ---------------------------------------------------------------------------
 
-function loadSignature(
-  uid: string,
-  brandSlug: string,
-): SignatureProfile | null {
+function loadSignature(uid: string, brandSlug: string): SignatureProfile | null {
   try {
     const raw = localStorage.getItem(`sig:${uid}:${brandSlug}`);
     return raw ? (JSON.parse(raw) as SignatureProfile) : null;
   } catch { return null; }
 }
 
-function saveSignature(
-  uid: string,
-  brandSlug: string,
-  profile: SignatureProfile,
-): void {
+function saveSignatureLocal(uid: string, brandSlug: string, profile: SignatureProfile): void {
   localStorage.setItem(`sig:${uid}:${brandSlug}`, JSON.stringify(profile));
 }
 
@@ -75,11 +92,90 @@ function loadCachedBrands(uid: string): CachedBrands | null {
   } catch { return null; }
 }
 
-function saveCachedBrands(
-  uid: string,
-  data: CachedBrands,
-): void {
+function saveCachedBrands(uid: string, data: CachedBrands): void {
   localStorage.setItem(`sig:${uid}:__brands__`, JSON.stringify(data));
+}
+
+// ---------------------------------------------------------------------------
+// Auth header helper
+// ---------------------------------------------------------------------------
+
+function authHeaders(): Record<string, string> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("slotit-token") : null;
+  if (!token) return {};
+  return { Authorization: `Bearer ${token}` };
+}
+
+// ---------------------------------------------------------------------------
+// Compute next available time slots from availability rules
+// ---------------------------------------------------------------------------
+
+function computeNextSlots(
+  avail: AvailabilityRule[],
+  eventTypes: EventType[],
+  count: number = 3,
+): TimeSlot[] {
+  const et = eventTypes.find((e) => e.active) || eventTypes[0];
+  if (!et || avail.length === 0) return [];
+
+  const duration = et.duration || 30;
+  const slots: TimeSlot[] = [];
+  const now = new Date();
+  const cursor = new Date(now);
+
+  // Look up to 14 days ahead
+  for (let d = 0; d < 14 && slots.length < count; d++) {
+    const day = new Date(cursor);
+    day.setDate(now.getDate() + d);
+    const dayOfWeek = day.getDay();
+
+    const rule = avail.find((r) => r.dayOfWeek === dayOfWeek && r.enabled);
+    if (!rule) continue;
+
+    const [sH, sM] = rule.startTime.split(":").map(Number);
+    const [eH, eM] = rule.endTime.split(":").map(Number);
+
+    const dayStart = new Date(day);
+    dayStart.setHours(sH, sM, 0, 0);
+    const dayEnd = new Date(day);
+    dayEnd.setHours(eH, eM, 0, 0);
+
+    // Start at the beginning of the window (or now if today)
+    let slotStart = new Date(dayStart);
+    if (d === 0 && slotStart < now) {
+      slotStart = new Date(now);
+      // Round up to next 15-min
+      const mins = slotStart.getMinutes();
+      if (mins % 15 !== 0) {
+        slotStart.setMinutes(Math.ceil(mins / 15) * 15, 0, 0);
+      }
+    }
+
+    while (slots.length < count) {
+      const slotEnd = new Date(slotStart.getTime() + duration * 60000);
+      if (slotEnd > dayEnd) break;
+
+      const dateStr = slotStart.toLocaleDateString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+      });
+      const timeStr = slotStart.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      });
+      const isoDate = `${slotStart.getFullYear()}-${String(slotStart.getMonth() + 1).padStart(2, "0")}-${String(slotStart.getDate()).padStart(2, "0")}`;
+      const isoTime = `${String(slotStart.getHours()).padStart(2, "0")}:${String(slotStart.getMinutes()).padStart(2, "0")}`;
+
+      slots.push({ date: dateStr, time: timeStr, isoDate, isoTime });
+
+      // Jump to next slot
+      slotStart = new Date(slotStart.getTime() + (duration <= 15 ? 15 : 30) * 60000);
+    }
+  }
+
+  return slots;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,16 +233,16 @@ async function syncFromBrandApi(
 }
 
 // ---------------------------------------------------------------------------
-// HTML Signature Generator (table-based, tight spacing)
+// HTML Signature Generators (table-based, email-safe)
 // ---------------------------------------------------------------------------
 
 const SLOTIT_MARK = "https://slotitnow.com/mark-light.svg";
 
-function generateSignatureHtml(f: SignatureProfile): string {
+function generateSimpleHtml(f: SignatureProfile, t: SignatureToggles): string {
   const color = f.primaryColor || "#E39C43";
   const rows: string[] = [];
 
-  if (f.logo) {
+  if (t.showLogo && f.logo) {
     rows.push(`
       <tr>
         <td style="padding-bottom:4px;">
@@ -164,7 +260,7 @@ function generateSignatureHtml(f: SignatureProfile): string {
       </tr>`);
   }
 
-  const titleLine = [f.title, f.brandName].filter(Boolean).join(" ");
+  const titleLine = [f.title, f.brandName].filter(Boolean).join(" · ");
   if (titleLine) {
     rows.push(`
       <tr>
@@ -194,25 +290,227 @@ function generateSignatureHtml(f: SignatureProfile): string {
       </tr>`);
   }
 
-  if (f.bookingLink) {
-    const href = f.bookingLink.startsWith("http")
-      ? f.bookingLink
-      : `https://${f.bookingLink}`;
+  if (t.showBookingLink && f.bookingLink) {
+    const href = f.bookingLink.startsWith("http") ? f.bookingLink : `https://${f.bookingLink}`;
     const text = f.bookingText || "Schedule with SlotIt";
-    // Render "SlotIt" in brand colors: "Slot" dark, "It" amber
-    const styledText = text.replace(
-      /SlotIt/g,
-      '<span style="font-weight:700;color:#1a1a1a;">Slot</span><span style="font-weight:700;color:#c8a251;">It</span>'
-    );
+    const styledText = t.showSlotIt
+      ? text.replace(
+          /SlotIt/g,
+          '<span style="font-weight:700;color:#1a1a1a;">Slot</span><span style="font-weight:700;color:#c8a251;">It</span>',
+        )
+      : text.replace(/\s*(?:with |on )?SlotIt/gi, "");
+    const slotItIcon = t.showSlotIt
+      ? `<img src="${SLOTIT_MARK}" alt="SlotIt" width="14" height="14" style="display:inline;vertical-align:middle;border:0;margin-right:4px;" />`
+      : "";
     rows.push(`
       <tr>
         <td style="padding-top:4px;border-top:1px solid #e5e5e5;line-height:1.3;font-size:13px;font-family:Arial,Helvetica,sans-serif;">
-          <a href="${href}" style="color:${color};text-decoration:none;"><img src="${SLOTIT_MARK}" alt="SlotIt" width="14" height="14" style="display:inline;vertical-align:middle;border:0;margin-right:4px;" /><span style="vertical-align:middle;">${styledText}</span></a>
+          <a href="${href}" style="color:${color};text-decoration:none;">${slotItIcon}<span style="vertical-align:middle;">${styledText}</span></a>
         </td>
       </tr>`);
   }
 
   return `<table cellpadding="0" cellspacing="0" border="0" style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">${rows.join("")}\n</table>`;
+}
+
+function generateWithTimesHtml(
+  f: SignatureProfile,
+  t: SignatureToggles,
+  slots: TimeSlot[],
+): string {
+  const color = f.primaryColor || "#E39C43";
+  const rows: string[] = [];
+
+  if (t.showLogo && f.logo) {
+    rows.push(`
+      <tr>
+        <td style="padding-bottom:4px;">
+          <img src="${f.logo}" alt="${f.brandName}" width="60" style="display:block;border:0;max-width:60px;height:auto;" />
+        </td>
+      </tr>`);
+  }
+
+  if (f.fullName) {
+    rows.push(`
+      <tr>
+        <td style="font-size:15px;font-weight:bold;color:#1a1a1a;line-height:1.3;font-family:Arial,Helvetica,sans-serif;">
+          ${f.fullName}
+        </td>
+      </tr>`);
+  }
+
+  const titleLine = [f.title, f.brandName].filter(Boolean).join(" · ");
+  if (titleLine) {
+    rows.push(`
+      <tr>
+        <td style="font-size:14px;color:#1a1a1a;line-height:1.3;padding-bottom:3px;font-family:Arial,Helvetica,sans-serif;">
+          ${titleLine}
+        </td>
+      </tr>`);
+  }
+
+  if (f.website) {
+    const href = f.website.startsWith("http") ? f.website : `https://${f.website}`;
+    const display = f.website.replace(/^https?:\/\//, "");
+    rows.push(`
+      <tr>
+        <td style="font-size:13px;line-height:1.3;padding-bottom:2px;font-family:Arial,Helvetica,sans-serif;">
+          <a href="${href}" style="color:${color};text-decoration:none;">${display}</a>
+        </td>
+      </tr>`);
+  }
+
+  if (f.slogan) {
+    rows.push(`
+      <tr>
+        <td style="font-size:12px;color:${color};font-style:italic;line-height:1.3;padding-bottom:2px;font-family:Arial,Helvetica,sans-serif;">
+          ${f.slogan}
+        </td>
+      </tr>`);
+  }
+
+  // Time slots section
+  if (t.showBookingLink && slots.length > 0 && f.bookingLink) {
+    const baseHref = f.bookingLink.startsWith("http") ? f.bookingLink : `https://${f.bookingLink}`;
+
+    // "My open times" header
+    rows.push(`
+      <tr>
+        <td style="padding-top:6px;border-top:1px solid #e5e5e5;padding-bottom:4px;font-size:12px;color:#666;font-family:Arial,Helvetica,sans-serif;">
+          ${t.showSlotIt ? `<img src="${SLOTIT_MARK}" alt="" width="12" height="12" style="display:inline;vertical-align:middle;border:0;margin-right:3px;" />` : ""}My open times:
+        </td>
+      </tr>`);
+
+    // Slot buttons
+    const slotCells = slots.map((slot) => {
+      const href = `${baseHref}?date=${slot.isoDate}&time=${slot.isoTime}`;
+      return `<td style="padding-right:6px;padding-bottom:4px;">
+          <a href="${href}" style="display:inline-block;padding:5px 10px;font-size:11px;color:${color};border:1px solid ${color};border-radius:4px;text-decoration:none;font-family:Arial,Helvetica,sans-serif;white-space:nowrap;">${slot.date} · ${slot.time}</a>
+        </td>`;
+    }).join("");
+
+    rows.push(`
+      <tr>
+        <td>
+          <table cellpadding="0" cellspacing="0" border="0"><tr>${slotCells}</tr></table>
+        </td>
+      </tr>`);
+
+    // "See all times" link
+    rows.push(`
+      <tr>
+        <td style="font-size:11px;padding-top:1px;font-family:Arial,Helvetica,sans-serif;">
+          <a href="${baseHref}" style="color:${color};text-decoration:none;">See all times →</a>
+        </td>
+      </tr>`);
+  }
+
+  return `<table cellpadding="0" cellspacing="0" border="0" style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">${rows.join("")}\n</table>`;
+}
+
+function generateButtonHtml(f: SignatureProfile, t: SignatureToggles): string {
+  const color = f.primaryColor || "#E39C43";
+  const rows: string[] = [];
+
+  if (t.showLogo && f.logo) {
+    rows.push(`
+      <tr>
+        <td style="padding-bottom:4px;">
+          <img src="${f.logo}" alt="${f.brandName}" width="60" style="display:block;border:0;max-width:60px;height:auto;" />
+        </td>
+      </tr>`);
+  }
+
+  if (f.fullName) {
+    rows.push(`
+      <tr>
+        <td style="font-size:15px;font-weight:bold;color:#1a1a1a;line-height:1.3;font-family:Arial,Helvetica,sans-serif;">
+          ${f.fullName}
+        </td>
+      </tr>`);
+  }
+
+  const titleLine = [f.title, f.brandName].filter(Boolean).join(" · ");
+  if (titleLine) {
+    rows.push(`
+      <tr>
+        <td style="font-size:14px;color:#1a1a1a;line-height:1.3;padding-bottom:3px;font-family:Arial,Helvetica,sans-serif;">
+          ${titleLine}
+        </td>
+      </tr>`);
+  }
+
+  if (f.website) {
+    const href = f.website.startsWith("http") ? f.website : `https://${f.website}`;
+    const display = f.website.replace(/^https?:\/\//, "");
+    rows.push(`
+      <tr>
+        <td style="font-size:13px;line-height:1.3;padding-bottom:2px;font-family:Arial,Helvetica,sans-serif;">
+          <a href="${href}" style="color:${color};text-decoration:none;">${display}</a>
+        </td>
+      </tr>`);
+  }
+
+  if (f.slogan) {
+    rows.push(`
+      <tr>
+        <td style="font-size:12px;color:${color};font-style:italic;line-height:1.3;padding-bottom:2px;font-family:Arial,Helvetica,sans-serif;">
+          ${f.slogan}
+        </td>
+      </tr>`);
+  }
+
+  // CTA button
+  if (t.showBookingLink && f.bookingLink) {
+    const href = f.bookingLink.startsWith("http") ? f.bookingLink : `https://${f.bookingLink}`;
+    const btnText = f.bookingText || "Book a Meeting";
+    const displayText = t.showSlotIt ? btnText : btnText.replace(/\s*(?:with |on )?SlotIt/gi, "");
+    const slotItIcon = t.showSlotIt
+      ? `<img src="${SLOTIT_MARK}" alt="" width="13" height="13" style="display:inline;vertical-align:middle;border:0;margin-right:5px;" />`
+      : "";
+    rows.push(`
+      <tr>
+        <td style="padding-top:8px;">
+          <a href="${href}" style="display:inline-block;padding:8px 18px;background-color:${color};color:#ffffff;font-size:13px;font-weight:600;text-decoration:none;border-radius:6px;font-family:Arial,Helvetica,sans-serif;">${slotItIcon}<span style="vertical-align:middle;">${displayText}</span></a>
+        </td>
+      </tr>`);
+  }
+
+  return `<table cellpadding="0" cellspacing="0" border="0" style="font-family:Arial,Helvetica,sans-serif;color:#1a1a1a;">${rows.join("")}\n</table>`;
+}
+
+// ---------------------------------------------------------------------------
+// Toggle Switch component
+// ---------------------------------------------------------------------------
+
+function Toggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2 cursor-pointer select-none">
+      <button
+        role="switch"
+        aria-checked={checked}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+          checked ? "bg-primary" : "bg-muted-foreground/25"
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
+            checked ? "translate-x-4.5" : "translate-x-0.5"
+          }`}
+        />
+      </button>
+      <span className="text-sm text-foreground">{label}</span>
+    </label>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -242,6 +540,16 @@ function EditField({
 }
 
 // ---------------------------------------------------------------------------
+// Style Tab Button
+// ---------------------------------------------------------------------------
+
+const STYLE_OPTIONS: { value: SignatureStyle; label: string; icon: typeof AlignLeft }[] = [
+  { value: "simple", label: "Simple", icon: AlignLeft },
+  { value: "with-times", label: "With times", icon: Clock },
+  { value: "button", label: "Button", icon: MousePointerClick },
+];
+
+// ---------------------------------------------------------------------------
 // Main Component
 // ---------------------------------------------------------------------------
 
@@ -258,7 +566,22 @@ export default function EmailSignature() {
   const [editDraft, setEditDraft] = useState<SignatureProfile | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Only the user's linked brands — profile.brandId + profile.brands
+  // Signature style & toggles
+  const [style, setStyle] = useState<SignatureStyle>("simple");
+  const [toggles, setToggles] = useState<SignatureToggles>({
+    showLogo: true,
+    showBookingLink: true,
+    showSlotIt: true,
+  });
+
+  // Time slots for "with-times" style
+  const [timeSlots, setTimeSlots] = useState<TimeSlot[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
+
+  // Gmail upload state
+  const [uploading, setUploading] = useState(false);
+
+  // Brand IDs from profile
   const brandIds = useMemo(() => {
     if (!profile) return [];
     const ids = new Set<string>();
@@ -271,17 +594,15 @@ export default function EmailSignature() {
     return Array.from(ids);
   }, [profile?.brandId, profile?.brands]);
 
-  // Load brand pills from Firestore cache (no API call)
+  // Load brand pills from cache
   useEffect(() => {
     if (!user || brandIds.length === 0) return;
     let cancelled = false;
 
     (async () => {
       try {
-        const cached = await loadCachedBrands(user.uid);
+        const cached = loadCachedBrands(user.uid);
         if (!cancelled && cached?.brands?.length) {
-          // Filter cached brands to only those in brandIds — avoids stale
-          // cache showing brands the user no longer has access to.
           const brandIdSet = new Set(brandIds);
           const filtered = cached.brands.filter((b) => brandIdSet.has(b.slug));
           setBrands(
@@ -290,25 +611,11 @@ export default function EmailSignature() {
               : brandIds.map((id) => ({ slug: id, displayName: id, logo: "", role: "" })),
           );
         } else if (!cancelled) {
-          setBrands(
-            brandIds.map((id) => ({
-              slug: id,
-              displayName: id,
-              logo: "",
-              role: "",
-            })),
-          );
+          setBrands(brandIds.map((id) => ({ slug: id, displayName: id, logo: "", role: "" })));
         }
       } catch {
         if (!cancelled) {
-          setBrands(
-            brandIds.map((id) => ({
-              slug: id,
-              displayName: id,
-              logo: "",
-              role: "",
-            })),
-          );
+          setBrands(brandIds.map((id) => ({ slug: id, displayName: id, logo: "", role: "" })));
         }
       }
       if (!cancelled && !selectedSlug) {
@@ -316,13 +623,37 @@ export default function EmailSignature() {
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, brandIds.join(",")]);
 
-  // Load signature from Firestore when brand changes (no API call)
+  // Load saved settings from server
+  useEffect(() => {
+    if (!user || !selectedSlug) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const settings = await getSignatureSettings();
+        if (cancelled) return;
+        const brandSettings = settings[selectedSlug];
+        if (brandSettings) {
+          setStyle((brandSettings.style as SignatureStyle) || "simple");
+          setToggles({
+            showLogo: brandSettings.showLogo !== false,
+            showBookingLink: brandSettings.showBookingLink !== false,
+            showSlotIt: brandSettings.showSlotIt !== false,
+          });
+        }
+      } catch {
+        // Settings not saved yet, use defaults
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [user, selectedSlug]);
+
+  // Load signature profile when brand changes
   useEffect(() => {
     if (!user || !selectedSlug) return;
     let cancelled = false;
@@ -332,7 +663,7 @@ export default function EmailSignature() {
 
     (async () => {
       try {
-        const cached = await loadSignature(user.uid, selectedSlug);
+        const cached = loadSignature(user.uid, selectedSlug);
         if (cancelled) return;
 
         if (cached) {
@@ -348,27 +679,50 @@ export default function EmailSignature() {
       }
     })();
 
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, selectedSlug]);
 
-  // Shared sync function (calls APIs, caches everything)
+  // Fetch time slots when "with-times" is selected
+  useEffect(() => {
+    if (style !== "with-times") return;
+    let cancelled = false;
+    setLoadingSlots(true);
+
+    (async () => {
+      try {
+        const headers = authHeaders();
+        const [availRes, etRes] = await Promise.all([
+          fetch("/api/meetings/availability", { headers }),
+          fetch("/api/meetings/event-types", { headers }),
+        ]);
+
+        if (cancelled) return;
+
+        const availData = availRes.ok ? await availRes.json() : { rules: [] };
+        const etData = etRes.ok ? await etRes.json() : { eventTypes: [] };
+
+        const rules: AvailabilityRule[] = availData.rules || availData.availability || [];
+        const eventTypes: EventType[] = etData.eventTypes || etData.types || [];
+
+        const slots = computeNextSlots(rules, eventTypes, 3);
+        if (!cancelled) setTimeSlots(slots);
+      } catch (err) {
+        console.error("Failed to load time slots:", err);
+      } finally {
+        if (!cancelled) setLoadingSlots(false);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [style]);
+
+  // Shared sync function
   const doSync = useCallback(
-    async (
-      slug: string,
-      existing: SignatureProfile | null,
-      cancelled?: boolean,
-    ) => {
+    async (slug: string, existing: SignatureProfile | null, cancelled?: boolean) => {
       if (!user) return;
 
-      let blogMeta: BrandMeta = {
-        slug,
-        displayName: slug,
-        logo: "",
-        role: "",
-      };
+      let blogMeta: BrandMeta = { slug, displayName: slug, logo: "", role: "" };
 
       try {
         const blogs = await fetchUserBlogs();
@@ -384,34 +738,19 @@ export default function EmailSignature() {
 
         const allMetas: BrandMeta[] = brandIds.map((id) => {
           const b = blogs.find((bl) => bl.slug === id);
-          return {
-            slug: id,
-            displayName: b?.displayName || id,
-            logo: b?.logo || "",
-            role: b?.role || "",
-          };
+          return { slug: id, displayName: b?.displayName || id, logo: b?.logo || "", role: b?.role || "" };
         });
         if (!cancelled) setBrands(allMetas);
-        await saveCachedBrands(user.uid, {
-          brands: allMetas,
-          lastSynced: Date.now(),
-        });
-      } catch {
-        // blog lookup failed
-      }
+        saveCachedBrands(user.uid, { brands: allMetas, lastSynced: Date.now() });
+      } catch { /* blog lookup failed */ }
 
       const bookingSlug = profile?.brandId || profile?.username || null;
       const synced = await syncFromBrandApi(
-        slug,
-        existing,
-        profile?.displayName || "",
-        bookingSlug,
-        blogMeta.displayName,
-        blogMeta.role,
-        blogMeta.logo,
+        slug, existing, profile?.displayName || "",
+        bookingSlug, blogMeta.displayName, blogMeta.role, blogMeta.logo,
       );
       if (!cancelled) setSigProfile(synced);
-      await saveSignature(user.uid, slug, synced);
+      saveSignatureLocal(user.uid, slug, synced);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [user, profile, brandIds.join(",")],
@@ -447,7 +786,7 @@ export default function EmailSignature() {
     if (!user || !selectedSlug || !editDraft) return;
     setSaving(true);
     try {
-      await saveSignature(user.uid, selectedSlug, editDraft);
+      saveSignatureLocal(user.uid, selectedSlug, editDraft);
       setSigProfile(editDraft);
       setEditing(false);
       setEditDraft(null);
@@ -467,14 +806,22 @@ export default function EmailSignature() {
     [],
   );
 
-  const signatureHtml = useMemo(
-    () => {
-      const src = editing && editDraft ? editDraft : sigProfile;
-      return src ? generateSignatureHtml(src) : "";
-    },
-    [sigProfile, editing, editDraft],
-  );
+  // Generate HTML based on current style
+  const signatureHtml = useMemo(() => {
+    const src = editing && editDraft ? editDraft : sigProfile;
+    if (!src) return "";
+    switch (style) {
+      case "with-times":
+        return generateWithTimesHtml(src, toggles, timeSlots);
+      case "button":
+        return generateButtonHtml(src, toggles);
+      case "simple":
+      default:
+        return generateSimpleHtml(src, toggles);
+    }
+  }, [sigProfile, editing, editDraft, style, toggles, timeSlots]);
 
+  // Copy handlers
   const copyRichSignature = useCallback(async () => {
     if (!signatureHtml) return;
     try {
@@ -502,6 +849,54 @@ export default function EmailSignature() {
     setTimeout(() => setCopied(null), 2000);
   }, [signatureHtml]);
 
+  // Gmail upload
+  const handleUploadGmail = useCallback(async () => {
+    if (!signatureHtml || !selectedSlug || uploading) return;
+    setUploading(true);
+    try {
+      const result = await uploadGmailSignature(signatureHtml, selectedSlug);
+      toast.success(`Signature uploaded to Gmail (${result.sendAsEmail})`);
+
+      // Also save settings to server
+      await saveSignatureSettings({
+        brandSlug: selectedSlug,
+        style,
+        showLogo: toggles.showLogo,
+        showBookingLink: toggles.showBookingLink,
+        showSlotIt: toggles.showSlotIt,
+        signatureHtml,
+      }).catch(() => { /* non-critical */ });
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (msg.includes("Gmail not connected")) {
+        toast.error("Gmail not connected. Go to Settings → Integrations to connect.");
+      } else if (msg.includes("permission not granted")) {
+        toast.error("Gmail signature permission not granted. Disconnect and reconnect Gmail to grant the new permission.");
+      } else {
+        toast.error(`Upload failed: ${msg}`);
+      }
+    } finally {
+      setUploading(false);
+    }
+  }, [signatureHtml, selectedSlug, uploading, style, toggles]);
+
+  // Auto-save settings when style/toggles change
+  useEffect(() => {
+    if (!selectedSlug || !sigProfile || loading) return;
+    const timer = setTimeout(() => {
+      saveSignatureSettings({
+        brandSlug: selectedSlug,
+        style,
+        showLogo: toggles.showLogo,
+        showBookingLink: toggles.showBookingLink,
+        showSlotIt: toggles.showSlotIt,
+        signatureHtml,
+      }).catch(() => { /* non-critical */ });
+    }, 1000);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [style, toggles, selectedSlug]);
+
   if (!user) return null;
 
   return (
@@ -517,17 +912,11 @@ export default function EmailSignature() {
             <button
               onClick={handleEditToggle}
               className={`p-1.5 transition rounded-md hover:bg-muted ${
-                editing
-                  ? "text-primary"
-                  : "text-muted-foreground hover:text-foreground"
+                editing ? "text-primary" : "text-muted-foreground hover:text-foreground"
               }`}
               title={editing ? "Cancel editing" : "Edit signature"}
             >
-              {editing ? (
-                <X className="w-4 h-4" />
-              ) : (
-                <Pencil className="w-4 h-4" />
-              )}
+              {editing ? <X className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
             </button>
           )}
           <button
@@ -536,9 +925,7 @@ export default function EmailSignature() {
             className="p-1.5 text-muted-foreground hover:text-foreground transition disabled:opacity-50 rounded-md hover:bg-muted"
             title="Sync from brand settings"
           >
-            <RefreshCw
-              className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`}
-            />
+            <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
           </button>
         </div>
       </div>
@@ -557,11 +944,7 @@ export default function EmailSignature() {
               }`}
             >
               {brand.logo && (
-                <img
-                  src={brand.logo}
-                  alt=""
-                  className="w-4 h-4 rounded-sm object-contain"
-                />
+                <img src={brand.logo} alt="" className="w-4 h-4 rounded-sm object-contain" />
               )}
               {brand.displayName}
             </button>
@@ -575,7 +958,47 @@ export default function EmailSignature() {
         </div>
       ) : sigProfile ? (
         <div>
-          {/* Preview card with copy icons top-right */}
+          {/* Style selector */}
+          <div className="flex gap-1 p-1 bg-muted/50 rounded-lg mb-4">
+            {STYLE_OPTIONS.map((opt) => {
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.value}
+                  onClick={() => setStyle(opt.value)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition flex-1 justify-center ${
+                    style === opt.value
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Toggle controls */}
+          <div className="flex flex-wrap gap-x-5 gap-y-2 mb-4">
+            <Toggle
+              label="Show logo"
+              checked={toggles.showLogo}
+              onChange={(v) => setToggles((p) => ({ ...p, showLogo: v }))}
+            />
+            <Toggle
+              label="Show booking link"
+              checked={toggles.showBookingLink}
+              onChange={(v) => setToggles((p) => ({ ...p, showBookingLink: v }))}
+            />
+            <Toggle
+              label='Show "Schedule with SlotIt"'
+              checked={toggles.showSlotIt}
+              onChange={(v) => setToggles((p) => ({ ...p, showSlotIt: v }))}
+            />
+          </div>
+
+          {/* Preview card */}
           <div className="relative bg-white rounded-lg border border-border p-4 overflow-auto group">
             {/* Copy icons — top right */}
             <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition">
@@ -603,57 +1026,66 @@ export default function EmailSignature() {
               </button>
             </div>
 
+            {style === "with-times" && loadingSlots ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Loading available times…
+              </div>
+            ) : null}
+
             <div dangerouslySetInnerHTML={{ __html: signatureHtml }} />
           </div>
 
-          {/* Edit fields — shown when editing */}
+          {/* Action buttons */}
+          <div className="flex flex-wrap gap-2 mt-4">
+            <button
+              onClick={copyRichSignature}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md border border-border text-foreground hover:bg-muted transition"
+            >
+              {copied === "rich" ? (
+                <Check className="w-3.5 h-3.5 text-green-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              Copy signature
+            </button>
+            <button
+              onClick={copyHtmlSource}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md border border-border text-foreground hover:bg-muted transition"
+            >
+              {copied === "html" ? (
+                <Check className="w-3.5 h-3.5 text-green-600" />
+              ) : (
+                <Code className="w-3.5 h-3.5" />
+              )}
+              Copy HTML
+            </button>
+            <button
+              onClick={handleUploadGmail}
+              disabled={uploading || !signatureHtml}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition disabled:opacity-50"
+            >
+              {uploading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              Upload to Gmail
+            </button>
+          </div>
+
+          {/* Edit fields */}
           {editing && editDraft && (
-            <div className="mt-4 space-y-3">
-              <EditField
-                label="Full Name"
-                value={editDraft.fullName}
-                onChange={(v) => updateDraftField("fullName", v)}
-              />
-              <EditField
-                label="Title"
-                value={editDraft.title}
-                onChange={(v) => updateDraftField("title", v)}
-              />
-              <EditField
-                label="Brand Name"
-                value={editDraft.brandName}
-                onChange={(v) => updateDraftField("brandName", v)}
-              />
-              <EditField
-                label="Website"
-                value={editDraft.website}
-                onChange={(v) => updateDraftField("website", v)}
-              />
-              <EditField
-                label="Slogan"
-                value={editDraft.slogan}
-                onChange={(v) => updateDraftField("slogan", v)}
-              />
-              <EditField
-                label="Logo URL"
-                value={editDraft.logo}
-                onChange={(v) => updateDraftField("logo", v)}
-              />
-              <EditField
-                label="Primary Color"
-                value={editDraft.primaryColor}
-                onChange={(v) => updateDraftField("primaryColor", v)}
-              />
-              <EditField
-                label="Booking Link"
-                value={editDraft.bookingLink}
-                onChange={(v) => updateDraftField("bookingLink", v)}
-              />
-              <EditField
-                label="Booking Text"
-                value={editDraft.bookingText}
-                onChange={(v) => updateDraftField("bookingText", v)}
-              />
+            <div className="mt-4 space-y-3 border-t border-border pt-4">
+              <EditField label="Full Name" value={editDraft.fullName} onChange={(v) => updateDraftField("fullName", v)} />
+              <EditField label="Title" value={editDraft.title} onChange={(v) => updateDraftField("title", v)} />
+              <EditField label="Brand Name" value={editDraft.brandName} onChange={(v) => updateDraftField("brandName", v)} />
+              <EditField label="Website" value={editDraft.website} onChange={(v) => updateDraftField("website", v)} />
+              <EditField label="Slogan" value={editDraft.slogan} onChange={(v) => updateDraftField("slogan", v)} />
+              <EditField label="Logo URL" value={editDraft.logo} onChange={(v) => updateDraftField("logo", v)} />
+              <EditField label="Primary Color" value={editDraft.primaryColor} onChange={(v) => updateDraftField("primaryColor", v)} />
+              <EditField label="Booking Link" value={editDraft.bookingLink} onChange={(v) => updateDraftField("bookingLink", v)} />
+              <EditField label="Booking Text" value={editDraft.bookingText} onChange={(v) => updateDraftField("bookingText", v)} />
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
@@ -667,11 +1099,7 @@ export default function EmailSignature() {
                   disabled={saving}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition disabled:opacity-50"
                 >
-                  {saving ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Save className="w-3.5 h-3.5" />
-                  )}
+                  {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                   Save
                 </button>
               </div>
@@ -681,10 +1109,7 @@ export default function EmailSignature() {
       ) : (
         <div className="text-center py-8 text-muted-foreground text-sm">
           <p>No signature data yet.</p>
-          <button
-            onClick={handleRefresh}
-            className="mt-2 text-primary hover:underline"
-          >
+          <button onClick={handleRefresh} className="mt-2 text-primary hover:underline">
             Sync from Brand
           </button>
         </div>

@@ -148,6 +148,78 @@ export async function saveBrandDesignations(
   return data.designations;
 }
 
+// ─── Gmail Signature Upload ──────────────────────────────────────────────────
+
+export interface UploadGmailSignatureResult {
+  ok: boolean;
+  sendAsEmail?: string;
+  isDefault?: boolean;
+  error?: string;
+  detail?: string;
+}
+
+/** Upload signature HTML to Gmail, making it the default signature. */
+export async function uploadGmailSignature(
+  signatureHtml: string,
+  brandId: string,
+): Promise<UploadGmailSignatureResult> {
+  const res = await fetch("/api/meetings/signature/upload-gmail", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authHeaders()),
+    },
+    body: JSON.stringify({ signatureHtml, brandId }),
+  });
+  const data = (await res.json()) as UploadGmailSignatureResult;
+  if (!res.ok) {
+    throw new Error(data.error || data.detail || `Upload failed: ${res.status}`);
+  }
+  return data;
+}
+
+/** Save signature settings to meetings backend. */
+export async function saveSignatureSettings(settings: {
+  brandSlug: string;
+  style: string;
+  showLogo: boolean;
+  showBookingLink: boolean;
+  showSlotIt: boolean;
+  signatureHtml: string;
+}): Promise<{ ok: boolean }> {
+  const res = await fetch("/api/meetings/signature", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(await authHeaders()),
+    },
+    body: JSON.stringify(settings),
+  });
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error((errBody as { error?: string }).error || `Failed to save: ${res.status}`);
+  }
+  return res.json() as Promise<{ ok: boolean }>;
+}
+
+/** Fetch saved signature settings from meetings backend. */
+export async function getSignatureSettings(): Promise<Record<string, {
+  style: string;
+  showLogo: boolean;
+  showBookingLink: boolean;
+  showSlotIt: boolean;
+  signatureHtml: string;
+}>> {
+  const res = await fetch("/api/meetings/signature", {
+    headers: await authHeaders(),
+  });
+  if (!res.ok) return {};
+  const data = (await res.json()) as { settings: Record<string, any> };
+  return data.settings || {};
+}
+
+// ─── Brand → Gmail Mapping ───────────────────────────────────────────────────
+
 /** Save or clear a brand → Gmail mapping. */
 export async function setGmailMapping(
   brandId: string,
