@@ -1,28 +1,58 @@
-import { initializeApp, getApps, cert, type ServiceAccount } from "firebase-admin/app";
+import { initializeApp, getApps, getApp, cert, type ServiceAccount } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
-function getAdminApp() {
-  if (getApps().length > 0) return getApps()[0];
+/**
+ * Two Admin SDK instances:
+ * - "auth" app → projectId: "slotitnow" (Firebase Auth lives here)
+ * - "db" app   → projectId: "rabbito"   (Firestore data lives here)
+ */
 
-  // In Firebase App Hosting, ADC (Application Default Credentials) is auto-configured
-  // For local dev, set GOOGLE_APPLICATION_CREDENTIALS or FIREBASE_SERVICE_ACCOUNT_KEY
+function getCredentialOptions() {
   const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-
   if (serviceAccountKey) {
-    const serviceAccount = JSON.parse(serviceAccountKey) as ServiceAccount;
-    return initializeApp({
-      credential: cert(serviceAccount),
-      projectId: "rabbito",
-    });
+    return { credential: cert(JSON.parse(serviceAccountKey) as ServiceAccount) };
   }
-
-  // ADC fallback (works in Firebase App Hosting)
-  return initializeApp({ projectId: "rabbito" });
+  return {};
 }
 
-const adminApp = getAdminApp();
-const adminAuth = getAuth(adminApp);
-const adminDb = getFirestore(adminApp);
+function getAuthApp() {
+  try {
+    return getApp("auth");
+  } catch {
+    return initializeApp(
+      { ...getCredentialOptions(), projectId: "slotitnow" },
+      "auth"
+    );
+  }
+}
+
+function getDbApp() {
+  try {
+    return getApp("db");
+  } catch {
+    return initializeApp(
+      { ...getCredentialOptions(), projectId: "rabbito" },
+      "db"
+    );
+  }
+}
+
+// Keep a default app for backward compat if anything imports adminApp
+function getDefaultApp() {
+  if (getApps().length > 0) {
+    const def = getApps().find((a) => a.name === "[DEFAULT]");
+    if (def) return def;
+  }
+  try {
+    return getApp();
+  } catch {
+    return initializeApp({ ...getCredentialOptions(), projectId: "rabbito" });
+  }
+}
+
+const adminApp = getDefaultApp();
+const adminAuth = getAuth(getAuthApp());    // verifies slotitnow tokens
+const adminDb = getFirestore(getDbApp());   // reads/writes rabbito Firestore
 
 export { adminApp, adminAuth, adminDb };
