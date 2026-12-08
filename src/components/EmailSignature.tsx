@@ -964,13 +964,13 @@ export default function EmailSignature() {
                   onClick={() => brands.length > 1 && setBrandDropdownOpen(!brandDropdownOpen)}
                   className="flex items-center w-full gap-3 px-3 py-2.5 rounded-xl border border-border bg-background hover:bg-muted/50 transition"
                 >
-                  {selectedBrand?.logo && (
-                    <img src={selectedBrand.logo} alt="" className="w-8 h-8 rounded-lg object-contain bg-muted" />
+                  {(sigProfile?.logo || selectedBrand?.logo) && (
+                    <img src={sigProfile?.logo || selectedBrand?.logo} alt="" className="w-8 h-8 rounded-lg object-contain bg-muted" />
                   )}
                   <div className="flex-1 text-left min-w-0">
-                    <div className="text-sm font-semibold truncate">{selectedBrand?.displayName || selectedSlug}</div>
+                    <div className="text-sm font-semibold truncate">{sigProfile?.brandName || selectedBrand?.displayName || selectedSlug}</div>
                     <div className="text-xs text-muted-foreground truncate">
-                      slotitnow.com/{selectedSlug}
+                      {sigProfile?.website || `slotitnow.com/${selectedSlug}`}
                     </div>
                   </div>
                   {brands.length > 1 && (
@@ -1004,7 +1004,7 @@ export default function EmailSignature() {
               </div>
               <p className="text-xs text-muted-foreground mt-2">
                 Name, title and logo come from this brand.{" "}
-                <a href={`/${selectedSlug}/brand`} className="underline hover:text-foreground">Edit brand</a>
+                <a href="/brand" className="underline hover:text-foreground">Edit brand</a>
               </p>
             </div>
 
