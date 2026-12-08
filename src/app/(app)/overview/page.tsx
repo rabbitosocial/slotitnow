@@ -1,7 +1,8 @@
 "use client";
 
 import { useAuth } from "@/contexts/AuthContext";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   Calendar,
   Clock,
@@ -193,6 +194,9 @@ function ActionMenu({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -201,6 +205,33 @@ function ActionMenu({
     document.addEventListener("mousedown", handleClick);
     return () => document.removeEventListener("mousedown", handleClick);
   }, [onClose]);
+
+  async function handleCancelBooking() {
+    const booking = event.booking;
+    if (!booking) return;
+    setCancelling(true);
+    try {
+      const res = await fetch("/api/bookings/cancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bookingId: booking.id,
+          cancelToken: booking.cancelToken,
+        }),
+      });
+      if (!res.ok) throw new Error("Cancel failed");
+      toast.success("Booking cancelled");
+      await queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      await queryClient.invalidateQueries({ queryKey: ["meetings"] });
+      onClose();
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to cancel booking");
+    } finally {
+      setCancelling(false);
+      setConfirmCancel(false);
+    }
+  }
 
   return (
     <div
@@ -224,21 +255,44 @@ function ActionMenu({
           <button
             className="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted transition w-full text-left"
             onClick={() => {
-              const link = `${window.location.origin}/booking/cancel/${event.booking?.cancelToken}`;
+              const link = `${window.location.origin}/booking/${event.booking?.id}?token=${event.booking?.cancelToken}`;
               navigator.clipboard.writeText(link);
+              toast.success("Link copied");
               onClose();
             }}
           >
             <Copy className="w-3.5 h-3.5" />
             Copy reschedule link
           </button>
-          <button
-            className="flex items-center gap-2 px-3 py-1.5 text-sm text-destructive hover:bg-muted transition w-full text-left"
-            onClick={onClose}
-          >
-            <XCircle className="w-3.5 h-3.5" />
-            Cancel booking
-          </button>
+          {confirmCancel ? (
+            <div className="px-3 py-2 space-y-2 border-t border-border">
+              <p className="text-xs text-destructive font-medium">Cancel this booking?</p>
+              <div className="flex gap-1.5">
+                <button
+                  onClick={() => void handleCancelBooking()}
+                  disabled={cancelling}
+                  className="flex-1 text-xs py-1.5 rounded-md bg-destructive text-destructive-foreground hover:bg-destructive/90 transition disabled:opacity-50"
+                >
+                  {cancelling ? "Cancelling…" : "Yes, cancel"}
+                </button>
+                <button
+                  onClick={() => setConfirmCancel(false)}
+                  disabled={cancelling}
+                  className="flex-1 text-xs py-1.5 rounded-md border border-border hover:bg-muted transition"
+                >
+                  Keep
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              className="flex items-center gap-2 px-3 py-1.5 text-sm text-destructive hover:bg-muted transition w-full text-left"
+              onClick={() => setConfirmCancel(true)}
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              Cancel booking
+            </button>
+          )}
         </>
       )}
       {event.source === "calendar" && event.meeting?.externalId && (

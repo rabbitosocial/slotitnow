@@ -83,24 +83,14 @@ export default function BookingManageClient({
     if (!booking || !token) return;
     setCancelling(true);
     try {
-      // Cancel via API
-      const res = await fetch("/api/meetings/bookings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          bookingId: id,
-          cancelToken: token,
-          status: "cancelled",
-        }),
-      });
-      if (!res.ok) throw new Error("Cancel failed");
-
-      // Also notify calendar event cancellation
-      await fetch("/api/bookings/cancel", {
+      // Cancel via unified cancel API — deletes CRM meeting, calendar event,
+      // sends notification email, and updates booking status in one call.
+      const res = await fetch("/api/bookings/cancel", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bookingId: id, cancelToken: token }),
-      }).catch(() => {});
+      });
+      if (!res.ok) throw new Error("Cancel failed");
 
       setCancelled(true);
     } catch (e) {
