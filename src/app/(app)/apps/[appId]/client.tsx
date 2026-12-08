@@ -504,7 +504,6 @@ export default function AppDetailClient({
       {app.provider === "gmail" && status.connected && gmailAccounts.length > 0 && (
         <div className="mt-5 space-y-4">
           {gmailAccounts.map((acc, idx) => {
-            const bc = brandColor(acc.brandId);
             const dKey = `gmail-${acc.brandId}-${acc.accountKey || ""}`;
             const isDisconnecting = disconnectingKey === dKey;
             return (
@@ -515,12 +514,6 @@ export default function AppDetailClient({
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 min-w-0">
                     <p className="text-sm font-semibold truncate">{acc.email}</p>
-                    <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded-full ${bc.bg} ${bc.text}`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full ${bc.dot}`} />
-                      {acc.brandId}
-                    </span>
                   </div>
                   <button
                     onClick={() => handleDisconnectGmailAccount(acc)}
