@@ -1,21 +1,20 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useRef, KeyboardEvent } from "react";
 import { useBrand } from "@/lib/hooks/use-brand";
 import {
   Loader2,
   RefreshCw,
-  Save,
-  Palette,
-  Globe,
-  MessageSquare,
-  Sparkles,
-  Link as LinkIcon,
+  ExternalLink,
+  MoreHorizontal,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import Image from "next/image";
 
-/* ─── Reusable field components ─── */
+/* ═══════════════════════════════════════════════════════════
+   Reusable field components
+   ═══════════════════════════════════════════════════════════ */
 
 function Field({
   label,
@@ -24,6 +23,7 @@ function Field({
   placeholder,
   hint,
   type = "text",
+  trailing,
 }: {
   label: string;
   value: string;
@@ -31,20 +31,24 @@ function Field({
   placeholder?: string;
   hint?: string;
   type?: string;
+  trailing?: React.ReactNode;
 }) {
   return (
     <div>
       {label && (
-        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-          {label}
-        </label>
+        <div className="flex items-center justify-between mb-1.5">
+          <label className="block text-xs font-medium text-muted-foreground">
+            {label}
+          </label>
+          {trailing}
+        </div>
       )}
       <input
         type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent"
+        className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent"
       />
       {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
     </div>
@@ -68,6 +72,9 @@ function TextareaField({
   rows?: number;
   maxLength?: number;
 }) {
+  const isOver = maxLength ? value.length > maxLength : false;
+  const overBy = maxLength ? value.length - maxLength : 0;
+
   return (
     <div>
       <div className="flex items-center justify-between mb-1.5">
@@ -75,7 +82,11 @@ function TextareaField({
           {label}
         </label>
         {maxLength && (
-          <span className="text-xs text-muted-foreground">
+          <span
+            className={`text-xs ${
+              isOver ? "text-red-500 font-medium" : "text-muted-foreground"
+            }`}
+          >
             {value.length} / {maxLength}
           </span>
         )}
@@ -85,43 +96,96 @@ function TextareaField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
-        maxLength={maxLength}
-        className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none"
+        className={`w-full bg-background border rounded-lg px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-accent resize-none ${
+          isOver ? "border-red-500/50" : "border-border"
+        }`}
       />
-      {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
+      {isOver && (
+        <p className="text-xs text-red-500 mt-1">
+          {overBy} characters over the limit. Trim it to save.
+        </p>
+      )}
+      {hint && !isOver && (
+        <p className="text-xs text-muted-foreground mt-1">{hint}</p>
+      )}
     </div>
   );
 }
 
-function ColorField({
+/* ─── Tag/chip input ─── */
+
+function TagInput({
   label,
-  value,
+  tags,
   onChange,
+  placeholder,
   hint,
 }: {
   label: string;
-  value: string;
-  onChange: (v: string) => void;
+  tags: string[];
+  onChange: (tags: string[]) => void;
+  placeholder?: string;
   hint?: string;
 }) {
+  const [input, setInput] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  function addTag(raw: string) {
+    const tag = raw.trim();
+    if (!tag) return;
+    if (tags.some((t) => t.toLowerCase() === tag.toLowerCase())) return;
+    onChange([...tags, tag]);
+    setInput("");
+  }
+
+  function removeTag(idx: number) {
+    onChange(tags.filter((_, i) => i !== idx));
+  }
+
+  function handleKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "Enter" || e.key === ",") {
+      e.preventDefault();
+      addTag(input);
+    } else if (e.key === "Backspace" && !input && tags.length > 0) {
+      removeTag(tags.length - 1);
+    }
+  }
+
   return (
     <div>
       <label className="block text-xs font-medium text-muted-foreground mb-1.5">
         {label}
       </label>
-      <div className="flex items-center gap-3">
+      <div
+        className="flex flex-wrap items-center gap-1.5 bg-background border border-border rounded-lg px-3 py-2 min-h-[42px] cursor-text"
+        onClick={() => inputRef.current?.focus()}
+      >
+        {tags.map((tag, i) => (
+          <span
+            key={i}
+            className="inline-flex items-center gap-1 bg-muted text-foreground text-xs font-medium px-2.5 py-1 rounded-md"
+          >
+            {tag}
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                removeTag(i);
+              }}
+              className="text-muted-foreground hover:text-foreground transition"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
         <input
-          type="color"
-          value={value || "#000000"}
-          onChange={(e) => onChange(e.target.value)}
-          className="w-10 h-10 rounded-lg border border-border cursor-pointer bg-background p-0.5"
-        />
-        <input
+          ref={inputRef}
           type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="#000000"
-          className="flex-1 bg-background border border-border rounded-lg px-4 py-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-accent font-mono"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKey}
+          onBlur={() => addTag(input)}
+          placeholder={tags.length === 0 ? placeholder : "Add audience and press Enter"}
+          className="flex-1 min-w-[140px] bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none py-0.5"
         />
       </div>
       {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
@@ -129,31 +193,131 @@ function ColorField({
   );
 }
 
-/* ─── BrandEditor ─── */
+/* ─── Tone pill selector ─── */
+
+const TONE_OPTIONS = [
+  "Confident",
+  "Friendly",
+  "Plain spoken",
+  "Playful",
+  "Formal",
+  "Bold",
+];
+
+function TonePills({
+  selected,
+  onChange,
+}: {
+  selected: string[];
+  onChange: (tones: string[]) => void;
+}) {
+  function toggle(tone: string) {
+    if (selected.includes(tone)) {
+      onChange(selected.filter((t) => t !== tone));
+    } else {
+      onChange([...selected, tone]);
+    }
+  }
+
+  return (
+    <div>
+      <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+        Tone
+      </label>
+      <div className="flex flex-wrap gap-2">
+        {TONE_OPTIONS.map((tone) => {
+          const active = selected.includes(tone);
+          return (
+            <button
+              key={tone}
+              type="button"
+              onClick={() => toggle(tone)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                active
+                  ? "bg-primary/15 border-primary/40 text-primary"
+                  : "bg-card border-border text-muted-foreground hover:text-foreground hover:border-foreground/20"
+              }`}
+            >
+              {tone}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Brand color swatches ─── */
+
+function BrandColorField({
+  colors,
+  value,
+  onChange,
+  hint,
+}: {
+  colors: string[];
+  value: string;
+  onChange: (v: string) => void;
+  hint?: string;
+}) {
+  return (
+    <div>
+      <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+        Brand color
+      </label>
+      <div className="flex items-center gap-2">
+        {colors.map((c) => (
+          <button
+            key={c}
+            type="button"
+            onClick={() => onChange(c)}
+            className={`w-8 h-8 rounded-full border-2 transition ${
+              value.toLowerCase() === c.toLowerCase()
+                ? "border-foreground ring-2 ring-accent"
+                : "border-transparent hover:border-muted-foreground/40"
+            }`}
+            style={{ backgroundColor: c }}
+            title={c}
+          />
+        ))}
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="#000000"
+          className="w-24 bg-background border border-border rounded-lg px-3 py-1.5 text-xs text-foreground font-mono focus:outline-none focus:ring-2 focus:ring-accent"
+        />
+      </div>
+      {hint && <p className="text-xs text-muted-foreground mt-1">{hint}</p>}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   BrandEditor — main component
+   ═══════════════════════════════════════════════════════════ */
 
 interface BrandEditorProps {
   brandId: string;
   brandName?: string;
+  brandLogo?: string;
   isDefault?: boolean;
 }
 
-export default function BrandEditor({ brandId, brandName, isDefault }: BrandEditorProps) {
-  const {
-    brand,
-    loading,
-    saving,
-    error,
-    isNew,
-    updateField,
-    save,
-    refresh,
-  } = useBrand(brandId);
+export default function BrandEditor({
+  brandId,
+  brandName,
+  brandLogo,
+  isDefault,
+}: BrandEditorProps) {
+  const { brand, loading, saving, error, isNew, updateField, save, refresh } =
+    useBrand(brandId);
 
   const [refreshing, setRefreshing] = useState(false);
   const [hasUnsaved, setHasUnsaved] = useState(false);
   const [initialSnapshot, setInitialSnapshot] = useState<string>("");
 
-  // Track unsaved changes by comparing to snapshot
+  // Track unsaved changes
   useEffect(() => {
     if (brand && !initialSnapshot) {
       setInitialSnapshot(JSON.stringify(brand));
@@ -166,7 +330,56 @@ export default function BrandEditor({ brandId, brandName, isDefault }: BrandEdit
     }
   }, [brand, initialSnapshot]);
 
+  /* ── Helpers for array-backed fields ── */
+
+  /** Parse a field that may be a CSV string or JSON array into string[]. */
+  const parseList = useCallback(
+    (field: string): string[] => {
+      const raw = brand?.[field];
+      if (!raw) return [];
+      if (Array.isArray(raw)) return raw as string[];
+      if (typeof raw === "string") {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        } catch {
+          // not JSON — treat as comma-separated
+        }
+        return raw
+          .split(",")
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+      }
+      return [];
+    },
+    [brand],
+  );
+
+  /** Store array fields as comma-separated string for backend compat. */
+  function updateList(field: string, arr: string[]) {
+    updateField(field, arr.join(", "));
+  }
+
+  /* ── Validation ── */
+  const voiceLimit = 300;
+  const voiceLen = (brand?.voice || "").length;
+  const voiceOver = voiceLen > voiceLimit;
+  const validationErrors: string[] = [];
+  if (voiceOver) validationErrors.push("Voice is over the limit");
+
+  /* ── Derived color swatches ── */
+  const colorSwatches: string[] = [];
+  if (brand?.primaryColor) colorSwatches.push(brand.primaryColor);
+  if (brand?.secondaryColor) colorSwatches.push(brand.secondaryColor);
+  if (brand?.accentColor) colorSwatches.push(brand.accentColor);
+  // Fall back to some defaults if none set
+  if (colorSwatches.length === 0) colorSwatches.push("#E24B3A", "#F5F5F0", "#4CAF7D", "#D9A04F");
+
   async function handleSave() {
+    if (voiceOver) {
+      toast.error("Trim the Voice field before saving.");
+      return;
+    }
     try {
       await save();
       setInitialSnapshot(JSON.stringify(brand));
@@ -177,11 +390,11 @@ export default function BrandEditor({ brandId, brandName, isDefault }: BrandEdit
     }
   }
 
-  async function handleRefresh() {
+  async function handleDiscard() {
     setRefreshing(true);
     try {
       await refresh();
-      toast.success("Brand refreshed from server");
+      toast.success("Changes discarded");
       setTimeout(() => {
         setInitialSnapshot("");
         setHasUnsaved(false);
@@ -212,7 +425,7 @@ export default function BrandEditor({ brandId, brandName, isDefault }: BrandEdit
           Failed to load brand: {error}
         </p>
         <button
-          onClick={handleRefresh}
+          onClick={handleDiscard}
           className="bg-primary text-primary-foreground hover:opacity-90 px-4 py-2 rounded-lg text-sm font-medium transition"
         >
           Try again
@@ -221,325 +434,217 @@ export default function BrandEditor({ brandId, brandName, isDefault }: BrandEdit
     );
   }
 
+  const displayLogo = brand?.logo || brandLogo;
+  const displayName = (brand?.name as string) || brandName || brandId;
+
   return (
     <>
-      {/* Sub-header with brandId + refresh */}
-      <div className="flex items-center justify-between mb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <p className="text-sm font-medium">{brandName || brandId}</p>
-            {isDefault && (
-              <span className="text-[10px] bg-primary/15 text-primary px-2 py-0.5 rounded-full font-medium">
-                Default
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono mt-0.5">
-            {brandId}
-          </p>
-        </div>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="flex items-center gap-2 border border-border rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition shrink-0"
-          title="Refresh brand from server"
-        >
-          <RefreshCw
-            className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`}
-          />
-          Refresh
-        </button>
-      </div>
-
-      {isNew && (
-        <div className="bg-primary/5 border border-primary/20 rounded-xl p-4 mb-5 flex items-start gap-3">
-          <Sparkles className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+      {/* ── Brand header ── */}
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-4">
+          {displayLogo ? (
+            <Image
+              src={displayLogo}
+              alt=""
+              width={48}
+              height={48}
+              className="w-12 h-12 rounded-xl object-contain border border-border bg-background"
+            />
+          ) : (
+            <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary text-lg font-bold">
+              {displayName[0]?.toUpperCase() || "?"}
+            </div>
+          )}
           <div>
-            <p className="text-sm font-medium">New brand</p>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xl font-bold">{displayName}</h3>
+              {isDefault && (
+                <span className="text-[10px] bg-primary/15 text-primary px-2 py-0.5 rounded font-semibold">
+                  Default
+                </span>
+              )}
+            </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              No brand data found. Fill in your details below and hit Save to
-              create it.
+              @{brandId} · slotitnow.com/{brandId}
             </p>
           </div>
         </div>
-      )}
+
+        <div className="flex items-center gap-2">
+          <a
+            href={`/${brandId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-2 border border-border rounded-lg px-3 py-2 text-xs font-medium hover:bg-muted transition text-muted-foreground"
+          >
+            View booking page
+          </a>
+          <button className="p-2 border border-border rounded-lg hover:bg-muted transition text-muted-foreground">
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
 
       {/* ── IDENTITY ── */}
-      <div className="bg-card border border-border rounded-xl p-6">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
-          <div className="sm:w-48 shrink-0 flex items-start gap-3">
-            <Sparkles className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-lg font-semibold">Identity</h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                Core messaging and positioning.
-              </p>
-            </div>
-          </div>
-          <div className="flex-1 space-y-5">
-            {brand?.logo ? (
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-                  Logo
-                </label>
-                <div className="flex items-center gap-4">
+      <div className="bg-card border border-border rounded-xl p-6 mb-5">
+        <h4 className="text-base font-semibold mb-0.5">Identity</h4>
+        <p className="text-xs text-muted-foreground mb-5">
+          How this brand looks to guests.
+        </p>
+
+        <div className="flex flex-col sm:flex-row gap-6 mb-6">
+          {/* Logo */}
+          <div className="shrink-0">
+            <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+              Logo
+            </label>
+            {displayLogo ? (
+              <div className="flex flex-col items-center gap-1.5">
+                <div className="w-20 h-20 rounded-xl border border-border bg-background flex items-center justify-center overflow-hidden">
                   <Image
-                    src={brand.logo}
-                    alt="Brand logo"
-                    width={64}
-                    height={64}
-                    className="w-16 h-16 rounded-lg object-contain border border-border bg-background p-1"
+                    src={displayLogo}
+                    alt="Logo"
+                    width={80}
+                    height={80}
+                    className="w-full h-full object-contain p-1"
                   />
-                  <div className="flex-1">
-                    <Field
-                      label=""
-                      value={brand.logo}
-                      onChange={update("logo")}
-                      placeholder="https://example.com/logo.png"
-                      hint="URL to your brand logo"
-                    />
-                  </div>
                 </div>
+                <button
+                  type="button"
+                  className="text-xs text-primary hover:underline"
+                  onClick={() => {
+                    const url = prompt("Enter new logo URL:", brand?.logo || "");
+                    if (url !== null) updateField("logo", url);
+                  }}
+                >
+                  Replace
+                </button>
               </div>
             ) : (
-              <Field
-                label="Logo URL"
-                value={brand?.logo || ""}
-                onChange={update("logo")}
-                placeholder="https://example.com/logo.png"
-                hint="URL to your brand logo"
-              />
+              <div className="w-20 h-20 rounded-xl border border-dashed border-border bg-background flex items-center justify-center text-muted-foreground text-xs">
+                No logo
+              </div>
             )}
+          </div>
+
+          {/* Name + Slogan */}
+          <div className="flex-1 space-y-4">
             <Field
-              label="Display Name"
-              value={(brand?.name as string) || ""}
+              label="Display name"
+              value={displayName}
               onChange={update("name")}
-              placeholder="Your brand display name"
-              hint="How your brand name appears publicly (e.g. in booking pages)"
+              placeholder="Your brand name"
+              hint="Shown at the top of your booking page and signature."
             />
             <Field
               label="Slogan"
               value={brand?.slogan || ""}
               onChange={update("slogan")}
-              placeholder="Your brand tagline"
-            />
-            <TextareaField
-              label="Objective"
-              value={brand?.objective || ""}
-              onChange={update("objective")}
-              placeholder="What your brand is trying to achieve"
-              rows={3}
-              maxLength={500}
-            />
-            <Field
-              label="Target audience"
-              value={brand?.target || ""}
-              onChange={update("target")}
-              placeholder="Who your brand serves"
+              placeholder="A short line under your name, like Premium architecture consulting"
+              trailing={
+                <span className="text-[10px] text-muted-foreground">
+                  Optional
+                </span>
+              }
             />
           </div>
         </div>
+
+        {/* Brand color */}
+        <BrandColorField
+          colors={colorSwatches}
+          value={brand?.primaryColor || ""}
+          onChange={update("primaryColor")}
+          hint="Picked from your logo. Used for links in your signature."
+        />
       </div>
 
-      {/* ── VOICE & TONE ── */}
-      <div className="bg-card border border-border rounded-xl p-6 mt-5">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
-          <div className="sm:w-48 shrink-0 flex items-start gap-3">
-            <MessageSquare className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-lg font-semibold">Voice & Tone</h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                How your brand communicates.
-              </p>
-            </div>
-          </div>
-          <div className="flex-1 space-y-5">
-            <TextareaField
-              label="Voice"
-              value={brand?.voice || ""}
-              onChange={update("voice")}
-              placeholder="Professional, friendly, authoritative..."
-              hint="Your brand's personality in communications"
-              rows={2}
-              maxLength={300}
-            />
-            <TextareaField
-              label="Tone"
-              value={brand?.tone || ""}
-              onChange={update("tone")}
-              placeholder="Warm, confident, approachable..."
-              hint="The emotional quality of your messaging"
-              rows={2}
-              maxLength={300}
-            />
-          </div>
+      {/* ── MESSAGING ── */}
+      <div className="bg-card border border-border rounded-xl p-6 mb-5">
+        <h4 className="text-base font-semibold mb-0.5">Messaging</h4>
+        <p className="text-xs text-muted-foreground mb-5">
+          What this brand is for and who it speaks to. Used when SlotIt writes
+          for you.
+        </p>
+
+        <div className="space-y-5">
+          <TextareaField
+            label="Objective"
+            value={brand?.objective || ""}
+            onChange={update("objective")}
+            placeholder="What your brand is trying to achieve"
+            rows={3}
+            maxLength={500}
+          />
+          <TagInput
+            label="Target audience"
+            tags={parseList("target")}
+            onChange={(tags) => updateList("target", tags)}
+            placeholder="e.g. Decision makers"
+          />
         </div>
       </div>
 
-      {/* ── COLORS ── */}
-      <div className="bg-card border border-border rounded-xl p-6 mt-5">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
-          <div className="sm:w-48 shrink-0 flex items-start gap-3">
-            <Palette className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-lg font-semibold">Colors</h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                Brand colors used across your pages.
-              </p>
-            </div>
-          </div>
-          <div className="flex-1 space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <ColorField
-                label="Primary"
-                value={brand?.primaryColor || ""}
-                onChange={update("primaryColor")}
-                hint="Main brand color"
-              />
-              <ColorField
-                label="Secondary"
-                value={brand?.secondaryColor || ""}
-                onChange={update("secondaryColor")}
-                hint="Supporting color"
-              />
-              <ColorField
-                label="Accent"
-                value={brand?.accentColor || ""}
-                onChange={update("accentColor")}
-                hint="Highlight color"
-              />
-            </div>
-            {(brand?.primaryColor ||
-              brand?.secondaryColor ||
-              brand?.accentColor) && (
-              <div>
-                <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-                  Preview
-                </label>
-                <div className="flex gap-2">
-                  {brand?.primaryColor && (
-                    <div
-                      className="w-12 h-12 rounded-lg border border-border"
-                      style={{ backgroundColor: brand.primaryColor }}
-                      title={`Primary: ${brand.primaryColor}`}
-                    />
-                  )}
-                  {brand?.secondaryColor && (
-                    <div
-                      className="w-12 h-12 rounded-lg border border-border"
-                      style={{ backgroundColor: brand.secondaryColor }}
-                      title={`Secondary: ${brand.secondaryColor}`}
-                    />
-                  )}
-                  {brand?.accentColor && (
-                    <div
-                      className="w-12 h-12 rounded-lg border border-border"
-                      style={{ backgroundColor: brand.accentColor }}
-                      title={`Accent: ${brand.accentColor}`}
-                    />
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
+      {/* ── VOICE AND TONE ── */}
+      <div className="bg-card border border-border rounded-xl p-6 mb-5">
+        <h4 className="text-base font-semibold mb-0.5">Voice and tone</h4>
+        <p className="text-xs text-muted-foreground mb-5">
+          How this brand sounds.
+        </p>
 
-      {/* ── WEB & LINKS ── */}
-      <div className="bg-card border border-border rounded-xl p-6 mt-5">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
-          <div className="sm:w-48 shrink-0 flex items-start gap-3">
-            <Globe className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-lg font-semibold">Web & Links</h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                Online presence and booking details.
-              </p>
-            </div>
-          </div>
-          <div className="flex-1 space-y-5">
-            <Field
-              label="Website"
-              value={brand?.website || brand?.websiteUrl || ""}
-              onChange={update("website")}
-              placeholder="https://yoursite.com"
-              type="url"
-            />
-            <Field
-              label="Booking link"
-              value={brand?.bookingLink || ""}
-              onChange={update("bookingLink")}
-              placeholder="https://slotitnow.com/your-slug"
-              type="url"
-            />
-            <Field
-              label="Booking button text"
-              value={brand?.bookingText || ""}
-              onChange={update("bookingText")}
-              placeholder="Book a meeting"
-              hint="Text shown on the booking call-to-action"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* ── SIGNATURE ── */}
-      <div className="bg-card border border-border rounded-xl p-6 mt-5">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-8">
-          <div className="sm:w-48 shrink-0 flex items-start gap-3">
-            <LinkIcon className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-lg font-semibold">Email Signature</h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                Name and title used in outgoing emails.
-              </p>
-            </div>
-          </div>
-          <div className="flex-1 space-y-5">
-            <Field
-              label="Signature name"
-              value={brand?.signatureName || ""}
-              onChange={update("signatureName")}
-              placeholder="Your Name"
-            />
-            <Field
-              label="Signature title"
-              value={brand?.signatureTitle || ""}
-              onChange={update("signatureTitle")}
-              placeholder="CEO, Founder, etc."
-            />
-          </div>
+        <div className="space-y-5">
+          <TonePills
+            selected={parseList("tone")}
+            onChange={(tones) => updateList("tone", tones)}
+          />
+          <TextareaField
+            label="Voice"
+            value={brand?.voice || ""}
+            onChange={update("voice")}
+            placeholder="Describe your brand's voice and personality..."
+            rows={3}
+            maxLength={voiceLimit}
+          />
         </div>
       </div>
 
       {/* ── STICKY SAVE BAR ── */}
       {hasUnsaved && (
         <div className="fixed bottom-0 left-0 right-0 bg-card border-t border-border z-50">
-          <div className="max-w-4xl mx-auto px-6 py-3 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-2 h-2 rounded-full bg-primary" />
-              <span className="text-sm text-muted-foreground">
-                Unsaved changes to <span className="capitalize font-medium">{brandId}</span>
-              </span>
+          <div className="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
+                <div className="w-2 h-2 rounded-full bg-primary" />
+                <span className="text-sm text-muted-foreground">
+                  Unsaved changes
+                </span>
+              </div>
+              {validationErrors.length > 0 && (
+                <>
+                  <span className="text-muted-foreground">·</span>
+                  <span className="text-sm text-red-500">
+                    {validationErrors.join(", ")}
+                  </span>
+                </>
+              )}
             </div>
             <div className="flex items-center gap-3">
               <button
-                onClick={handleRefresh}
-                className="text-sm text-muted-foreground hover:text-foreground transition"
+                onClick={handleDiscard}
+                disabled={refreshing}
+                className="border border-border rounded-lg px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
               >
                 Discard
               </button>
               <button
                 onClick={handleSave}
-                disabled={saving}
+                disabled={saving || voiceOver}
                 className="bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 px-5 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2"
               >
                 {saving ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Save className="w-4 h-4" />
-                )}
-                {saving ? "Saving…" : "Save brand"}
+                ) : null}
+                {saving ? "Saving…" : "Save changes"}
               </button>
             </div>
           </div>
