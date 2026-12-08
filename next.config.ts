@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
-  serverExternalPackages: ["firebase-admin"],
+  serverExternalPackages: ["stripe"],
   experimental: {
     optimizePackageImports: [
       "lucide-react",
