@@ -407,30 +407,6 @@ export default function AppDetailClient({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <button
-                        onClick={() => handleSyncCalendar(account)}
-                        disabled={isSyncing}
-                        className="flex items-center gap-1.5 text-xs font-medium border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition disabled:opacity-50"
-                      >
-                        {isSyncing ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        )}
-                        Sync with Calendars
-                      </button>
-                      <button
-                        onClick={() => handleRefreshCalendars(account)}
-                        disabled={isRefreshing}
-                        className="flex items-center gap-1.5 text-xs font-medium border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition disabled:opacity-50"
-                      >
-                        {isRefreshing ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <RotateCcw className="w-3.5 h-3.5" />
-                        )}
-                        Refresh
-                      </button>
-                      <button
                         onClick={() => handleDisconnectAccount(account)}
                         disabled={isDisconnecting}
                         title="Disconnect account"
