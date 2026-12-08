@@ -806,8 +806,10 @@ export default function EmailSignature() {
 
   // Generate HTML based on current style
   const signatureHtml = useMemo(() => {
-    const src = editing && editDraft ? editDraft : sigProfile;
-    if (!src) return "";
+    const raw = editing && editDraft ? editDraft : sigProfile;
+    if (!raw) return "";
+    // Always derive booking link from the selected brand slug
+    const src = { ...raw, bookingLink: selectedSlug ? `slotitnow.com/${selectedSlug}` : raw.bookingLink };
     switch (style) {
       case "with-times":
         return generateWithTimesHtml(src, toggles, timeSlots);
@@ -817,7 +819,7 @@ export default function EmailSignature() {
       default:
         return generateSimpleHtml(src, toggles);
     }
-  }, [sigProfile, editing, editDraft, style, toggles, timeSlots]);
+  }, [sigProfile, editing, editDraft, style, toggles, timeSlots, selectedSlug]);
 
   // Copy handlers
   const copyRichSignature = useCallback(async () => {
