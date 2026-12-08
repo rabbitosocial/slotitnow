@@ -222,9 +222,10 @@ async function syncFromBrandApi(
       blogRole ||
       "",
     bookingLink:
-      existing?.bookingLink ||
       (brand.bookingLink as string) ||
-      (bookingSlug ? `slotitnow.com/${bookingSlug}` : ""),
+      (bookingSlug ? `slotitnow.com/${bookingSlug}` : "") ||
+      existing?.bookingLink ||
+      "",
     bookingText:
       existing?.bookingText ||
       (brand.bookingText as string) ||
@@ -741,7 +742,7 @@ export default function EmailSignature() {
         saveCachedBrands(user.uid, { brands: allMetas, lastSynced: Date.now() });
       } catch { /* blog lookup failed */ }
 
-      const bookingSlug = profile?.brandId || profile?.username || null;
+      const bookingSlug = profile?.username || null;
       const synced = await syncFromBrandApi(
         slug, existing, profile?.displayName || "",
         bookingSlug, blogMeta.displayName, blogMeta.role, blogMeta.logo,
