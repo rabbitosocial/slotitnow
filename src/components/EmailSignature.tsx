@@ -961,7 +961,7 @@ export default function EmailSignature() {
           {/* Style selector */}
           <div className="mb-4">
             <span className="text-xs text-muted-foreground mb-2 block">Style</span>
-            <div className="flex gap-1 p-1 bg-muted rounded-xl">
+            <div className="flex w-full gap-1 p-1.5 bg-muted rounded-xl">
               {STYLE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
