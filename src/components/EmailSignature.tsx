@@ -222,8 +222,8 @@ async function syncFromBrandApi(
       blogRole ||
       "",
     bookingLink:
-      (brand.bookingLink as string) ||
       (bookingSlug ? `slotitnow.com/${bookingSlug}` : "") ||
+      (brand.bookingLink as string) ||
       existing?.bookingLink ||
       "",
     bookingText:
