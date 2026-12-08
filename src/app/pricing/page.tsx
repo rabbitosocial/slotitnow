@@ -42,7 +42,7 @@ export default function PricingPage() {
               </li>
             </ul>
             <Link
-              href="/signup"
+              href="/signup?plan=free"
               className="block text-center py-3 rounded-lg font-medium transition bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground"
             >
               Start free
@@ -78,7 +78,7 @@ export default function PricingPage() {
               </li>
             </ul>
             <Link
-              href="/signup"
+              href="/signup?plan=pro"
               className="block text-center py-3 rounded-lg font-medium transition bg-primary text-primary-foreground hover:opacity-90"
             >
               Go Pro
@@ -108,10 +108,10 @@ export default function PricingPage() {
               </li>
             </ul>
             <Link
-              href="/signup"
+              href="/signup?plan=team"
               className="block text-center py-3 rounded-lg font-medium transition bg-secondary text-secondary-foreground hover:bg-accent hover:text-accent-foreground"
             >
-              Talk to us
+              Start Team
             </Link>
           </div>
         </div>

@@ -13,4 +13,8 @@ env:
   - variable: NEXT_PUBLIC_FIREBASE_PROJECT_ID
     value: slotitnow
   - variable: NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
-    value: pk_live_51TYvNT14xyb8a1VGAqMtd3fFgqsEWoNdSo39u3Jj2aTEig4tqg3wPEqsJtsg98Dd1WbAxdtS4cQJIV7DkU5YGGwk00uknWvHQm
+    value: pk_live_3GSq2pSAU6lI9o3VlYbDbG9b
+  - variable: STRIPE_SECRET_KEY
+    secret: STRIPE_SECRET_KEY
+  - variable: STRIPE_WEBHOOK_SECRET
+    secret: STRIPE_WEBHOOK_SECRET
