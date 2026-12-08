@@ -959,24 +959,29 @@ export default function EmailSignature() {
       ) : sigProfile ? (
         <div>
           {/* Style selector */}
-          <div className="flex gap-1 p-1 bg-muted/50 rounded-lg mb-4">
-            {STYLE_OPTIONS.map((opt) => {
-              const Icon = opt.icon;
-              return (
+          <div className="mb-1">
+            <span className="text-xs text-muted-foreground mb-1.5 block">Style</span>
+            <div className="inline-flex gap-1 p-1 bg-muted/40 rounded-lg">
+              {STYLE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   onClick={() => setStyle(opt.value)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition flex-1 justify-center ${
+                  className={`px-5 py-2 rounded-md text-sm font-medium transition ${
                     style === opt.value
-                      ? "bg-background text-foreground shadow-sm"
+                      ? "bg-amber-600 text-white shadow-sm"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
                   {opt.label}
                 </button>
-              );
-            })}
+              ))}
+            </div>
+            {style === "with-times" && (
+              <p className="text-xs text-muted-foreground mt-1.5">Your next three open times, one click to book.</p>
+            )}
+            {style === "button" && (
+              <p className="text-xs text-muted-foreground mt-1.5">A single call-to-action button to book with you.</p>
+            )}
           </div>
 
           {/* Toggle controls */}
