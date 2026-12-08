@@ -284,7 +284,7 @@ function Inner() {
         setBookings(bks);
 
         // Fetch Google Calendar busy times so we block occupied slots
-        const resolvedBrand = profile.brandId || null;
+        const resolvedBrand = resolvedBrandId;
         let calBusy: BusyInterval[] = [];
         if (resolvedBrand) {
           try {
@@ -1106,6 +1106,7 @@ function Footer({ brand }: { brand?: { name?: string; logo?: string; website?: s
           className="inline-flex items-center gap-1.5 hover:opacity-80 transition"
         >
           <span>Powered by</span>
+          <img src="https://cdn.rabbito.io/images/rabbitoLogo.png" alt="Rabbito" width={18} height={18} className="shrink-0" style={{ display: "inline-block", verticalAlign: "middle" }} />
           <span style={{ fontWeight: 700, color: INK }}>Rabbito</span>
         </a>
       </div>

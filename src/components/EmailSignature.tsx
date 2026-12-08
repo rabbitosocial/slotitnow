@@ -131,7 +131,7 @@ async function syncFromBrandApi(
     bookingText:
       existing?.bookingText ||
       (brand.bookingText as string) ||
-      "Book a time with SlotIt",
+      "Schedule with SlotIt",
     lastSynced: Date.now(),
   };
 }
@@ -198,11 +198,16 @@ function generateSignatureHtml(f: SignatureProfile): string {
     const href = f.bookingLink.startsWith("http")
       ? f.bookingLink
       : `https://${f.bookingLink}`;
-    const text = f.bookingText || "Book a time with SlotIt";
+    const text = f.bookingText || "Schedule with SlotIt";
+    // Render "SlotIt" in brand colors: "Slot" dark, "It" amber
+    const styledText = text.replace(
+      /SlotIt/g,
+      '<span style="font-weight:700;color:#1a1a1a;">Slot</span><span style="font-weight:700;color:#c8a251;">It</span>'
+    );
     rows.push(`
       <tr>
         <td style="padding-top:4px;border-top:1px solid #e5e5e5;line-height:1.3;font-size:13px;font-family:Arial,Helvetica,sans-serif;">
-          <a href="${href}" style="color:${color};text-decoration:none;"><img src="${SLOTIT_MARK}" alt="SlotIt" width="14" height="14" style="display:inline;vertical-align:middle;border:0;margin-right:4px;" /><span style="vertical-align:middle;">${text}</span></a>
+          <a href="${href}" style="color:${color};text-decoration:none;"><img src="${SLOTIT_MARK}" alt="SlotIt" width="14" height="14" style="display:inline;vertical-align:middle;border:0;margin-right:4px;" /><span style="vertical-align:middle;">${styledText}</span></a>
         </td>
       </tr>`);
   }

@@ -311,6 +311,13 @@ export default function BrandEditor({ brandId, brandName, isDefault }: BrandEdit
               />
             )}
             <Field
+              label="Display Name"
+              value={(brand?.name as string) || ""}
+              onChange={update("name")}
+              placeholder="Your brand display name"
+              hint="How your brand name appears publicly (e.g. in booking pages)"
+            />
+            <Field
               label="Slogan"
               value={brand?.slogan || ""}
               onChange={update("slogan")}
