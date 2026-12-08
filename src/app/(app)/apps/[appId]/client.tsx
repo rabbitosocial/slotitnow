@@ -452,53 +452,21 @@ export default function AppDetailClient({
               );
             })}
 
-            {/* Bottom actions — add account under a specific brand */}
-            {unconnectedCalBrands.length > 0 && (
-              <div className="flex items-center gap-3 flex-wrap">
-                {unconnectedCalBrands.length === 1 ? (
-                  <button
-                    onClick={() => handleConnect(unconnectedCalBrands[0])}
-                    disabled={connecting}
-                    className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
-                  >
-                    {connecting ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <span className="text-lg leading-none">+</span>
-                    )}
-                    Add Google account ({unconnectedCalBrands[0]})
-                  </button>
+            {/* Bottom action — always add account under primary brand */}
+            <div className="flex items-center gap-3 flex-wrap">
+              <button
+                onClick={() => handleConnect(primaryBrandId)}
+                disabled={connecting}
+                className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
+              >
+                {connecting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
-                  <>
-                    <select
-                      value={connectBrandId || unconnectedCalBrands[0]}
-                      onChange={(e) => setConnectBrandId(e.target.value)}
-                      className="text-sm bg-background border border-border rounded-lg px-3 py-2.5"
-                    >
-                      {unconnectedCalBrands.map((b) => (
-                        <option key={b} value={b}>
-                          {b}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() =>
-                        handleConnect(connectBrandId || unconnectedCalBrands[0])
-                      }
-                      disabled={connecting}
-                      className="flex items-center gap-2 text-sm font-medium border border-border rounded-lg px-4 py-2.5 hover:bg-muted transition disabled:opacity-50"
-                    >
-                      {connecting ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <span className="text-lg leading-none">+</span>
-                      )}
-                      Add Google account
-                    </button>
-                  </>
+                  <span className="text-lg leading-none">+</span>
                 )}
-              </div>
-            )}
+                Add Google account
+              </button>
+            </div>
           </div>
         )}
 
@@ -643,24 +611,11 @@ export default function AppDetailClient({
           />
         )}
 
-      {/* Connect button (when not connected) */}
+      {/* Connect button (when not connected) — always uses primary brand */}
       {!status.connected && !status.loading && (
         <div className="mt-5 flex items-center gap-3 flex-wrap">
-          {userBrandIds.length > 1 && (
-            <select
-              value={connectBrandId || primaryBrandId}
-              onChange={(e) => setConnectBrandId(e.target.value)}
-              className="text-sm bg-background border border-border rounded-lg px-3 py-2.5"
-            >
-              {userBrandIds.map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          )}
           <button
-            onClick={() => handleConnect()}
+            onClick={() => handleConnect(primaryBrandId)}
             disabled={connecting}
             className="flex items-center gap-2 text-sm font-medium bg-primary text-primary-foreground hover:opacity-90 rounded-lg px-5 py-2.5 transition disabled:opacity-50"
           >
