@@ -2,9 +2,8 @@
  * Centralized meetings service API client for server-side use.
  *
  * All SlotItNow server routes use this instead of direct Firebase Admin SDK calls.
- * Three auth modes:
+ * Two auth modes:
  *   - Authenticated: forwards user's Bearer token
- *   - Internal: uses X-Internal-Key for service-to-service calls
  *   - Public: no auth required
  */
 
@@ -12,7 +11,7 @@ const MEETINGS_API =
   process.env.MEETINGS_API_URL ||
   "https://us-central1-rabbito.cloudfunctions.net/meetings";
 
-const INTERNAL_API_KEY = process.env.INTERNAL_API_KEY || "";
+const GUEST_API = "https://guest-awlhauklia-uc.a.run.app";
 
 // ─── Core fetch helpers ───────────────────────────────────────────
 
@@ -53,17 +52,6 @@ export async function meetingsAuth<T = unknown>(
   return meetingsFetch<T>(path, {
     ...options,
     headers: { Authorization: `Bearer ${bearerToken}` },
-  });
-}
-
-/** Internal call — uses X-Internal-Key for service-to-service */
-export async function meetingsInternal<T = unknown>(
-  path: string,
-  options: { method?: string; body?: unknown } = {},
-): Promise<T> {
-  return meetingsFetch<T>(path, {
-    ...options,
-    headers: { "X-Internal-Key": INTERNAL_API_KEY },
   });
 }
 
@@ -167,15 +155,16 @@ export async function updateBooking(
   }
 }
 
-/** Update user by uid (internal, e.g. from Stripe webhook) */
-export async function updateUserInternal(uid: string, data: Record<string, unknown>): Promise<void> {
-  await meetingsInternal(`/internal/user/${encodeURIComponent(uid)}`, { method: "PUT", body: data });
-}
-
-/** Get all brand slugs for a user (internal) */
+/** Get all brand slugs for a user via the guest service */
 export async function getUserBrands(uid: string): Promise<string[]> {
-  const res = await meetingsInternal<{ brands: string[] }>(`/user-brands?uid=${encodeURIComponent(uid)}`);
-  return res.brands;
+  const url = `${GUEST_API}/user/blogs/admin/${encodeURIComponent(uid)}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`Guest API ${res.status}: ${errBody}`);
+  }
+  const data = (await res.json()) as { count: number; blogs: Array<{ slug?: string }> };
+  return data.blogs.map((b) => b.slug).filter(Boolean) as string[];
 }
 
 /** Get busy times (public) */

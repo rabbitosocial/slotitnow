@@ -18,7 +18,5 @@ env:
     secret: STRIPE_SECRET_KEY
   - variable: STRIPE_WEBHOOK_SECRET
     secret: STRIPE_WEBHOOK_SECRET
-  - variable: INTERNAL_API_KEY
-    secret: INTERNAL_API_KEY
   - variable: MEETINGS_API_URL
     value: https://us-central1-rabbito.cloudfunctions.net/meetings
