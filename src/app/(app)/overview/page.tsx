@@ -23,6 +23,7 @@ import dynamic from "next/dynamic";
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import type { Booking, EventType } from "@/lib/types";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
+import { getGoogleCalendarStatus } from "@/lib/api/google-calendar";
 
 const EmailSignature = dynamic(() => import("@/components/EmailSignature"), {
   ssr: false,
@@ -449,7 +450,12 @@ export default function DashboardPage() {
       const results = await Promise.all(
         brandIds.map(async (brandId) => {
           try {
-            return await listMeetings({
+            // Skip brands with no connected Google Calendar accounts
+            const status = await getGoogleCalendarStatus(brandId);
+            if (!status.accounts || status.accounts.length === 0) {
+              return { brandId, data: [] as Meeting[] };
+            }
+            const res = await listMeetings({
               brandId,
               from: from.toISOString(),
               to: to.toISOString(),
@@ -457,12 +463,21 @@ export default function DashboardPage() {
               limit: 50,
               direction: "asc",
             });
+            return { brandId, data: res.data ?? [] };
           } catch {
-            return { data: [] as Meeting[] };
+            return { brandId, data: [] as Meeting[] };
           }
         }),
       );
-      return results.flatMap((r) => r.data ?? []);
+      // Deduplicate across brands by externalId (same Google event synced
+      // under multiple brands). Keep first occurrence.
+      const seen = new Set<string>();
+      return results.flatMap((r) => r.data).filter((m) => {
+        if (!m.externalId) return true;
+        if (seen.has(m.externalId)) return false;
+        seen.add(m.externalId);
+        return true;
+      });
     },
   });
 
