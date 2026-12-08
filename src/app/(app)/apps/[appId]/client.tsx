@@ -377,12 +377,6 @@ export default function AppDetailClient({
                         <p className="text-sm font-semibold truncate">
                           {account.email}
                         </p>
-                        <span
-                          className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded-full ${brandColor(account.brandId).bg} ${brandColor(account.brandId).text}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${brandColor(account.brandId).dot}`} />
-                          {account.brandId}
-                        </span>
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {enabledCount} of {totalCount} calendar

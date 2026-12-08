@@ -1098,24 +1098,16 @@ function Footer({ brand }: { brand?: { name?: string; logo?: string; website?: s
             <span style={{ fontWeight: 700, color: AMBER }}>It</span>
           </span>
         </a>
-        {brand?.name && (
-          <>
-            <span style={{ color: DISABLED_TEXT }}>·</span>
-            <a
-              href={brand.website ?? brand.websiteUrl ?? brand.url ?? "https://rabbito.social"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 hover:opacity-80 transition"
-            >
-              <span>Powered by</span>
-              {brand.logo && (
-                <img src={brand.logo} alt={brand.name} width={18} height={18}
-                  className="rounded-full object-contain" style={{ border: `1px solid ${BORDER}` }} />
-              )}
-              <span style={{ fontWeight: 700, color: INK }}>{brand.name}</span>
-            </a>
-          </>
-        )}
+        <span style={{ color: DISABLED_TEXT }}>·</span>
+        <a
+          href="https://rabbito.social"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 hover:opacity-80 transition"
+        >
+          <span>Powered by</span>
+          <span style={{ fontWeight: 700, color: INK }}>Rabbito</span>
+        </a>
       </div>
     </div>
   );
