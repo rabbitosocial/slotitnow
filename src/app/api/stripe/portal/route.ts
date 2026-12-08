@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStripe } from "@/lib/stripe-server";
-import { adminAuth, adminDb } from "@/lib/firebase-admin";
+import { getProfile } from "@/lib/meetings-api";
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,18 +9,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    let uid: string;
+    let stripeCustomerId: string | undefined;
     try {
-      const decoded = await adminAuth.verifyIdToken(auth);
-      uid = decoded.uid;
+      const profile = await getProfile(auth);
+      stripeCustomerId = profile.stripeCustomerId;
     } catch {
       return NextResponse.json({ message: "Invalid token" }, { status: 401 });
     }
-
-    // Get the user's Stripe customer ID from Firestore
-    const userDoc = await adminDb.collection("users").doc(uid).get();
-    const userData = userDoc.data();
-    const stripeCustomerId = userData?.stripeCustomerId;
 
     if (!stripeCustomerId) {
       return NextResponse.json(

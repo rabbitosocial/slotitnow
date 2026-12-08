@@ -15,7 +15,7 @@
  */
 
 import { GoogleAuth } from "google-auth-library";
-import { adminDb } from "./firebase-admin";
+import { getUserBrands } from "./meetings-api";
 
 const CRM_BASE = "https://us-central1-rabbito.cloudfunctions.net/crm-v2";
 
@@ -103,33 +103,11 @@ export interface CalendarEventResult {
 // ─── Brand resolution ─────────────────────────────────────────────
 
 /**
- * Get all brand IDs for a user from their CRM-linked brands.
- * Reads from usersblogs collection (source of truth) instead of users.brands
- * which can contain stale/unlinked entries.
- * Returns deduplicated list: [profile.brandId, ...usersblogs keys].
+ * Get all brand IDs for a user.
+ * Delegates to meetings service GET /user-brands endpoint.
  */
 export async function getUserBrandIds(hostUid: string): Promise<string[]> {
-  const set = new Set<string>();
-
-  // Primary brand from user profile
-  const userDoc = await adminDb.collection("users").doc(hostUid).get();
-  if (userDoc.exists) {
-    const data = userDoc.data()!;
-    if (data.brandId) set.add(data.brandId);
-  }
-
-  // CRM-linked brands from usersblogs collection (source of truth)
-  const usersblogsDoc = await adminDb.collection("usersblogs").doc(hostUid).get();
-  if (usersblogsDoc.exists) {
-    const data = usersblogsDoc.data();
-    if (data?.blogs && typeof data.blogs === "object") {
-      for (const slug of Object.keys(data.blogs)) {
-        if (slug) set.add(slug);
-      }
-    }
-  }
-
-  return Array.from(set);
+  return getUserBrands(hostUid);
 }
 
 /**

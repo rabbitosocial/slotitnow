@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
-import { adminAuth } from "@/lib/firebase-admin";
-import { adminDb } from "@/lib/firebase-admin";
-import { crmFetch, findConnectedGmail } from "@/lib/crm-server";
+import { getProfile } from "@/lib/meetings-api";
+import { crmFetch, findConnectedGmail, getGmailStatus } from "@/lib/crm-server";
 
 interface SetSignatureResult {
   sendAsEmail: string;
@@ -25,8 +24,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const token = authHeader.slice(7);
-    const decoded = await adminAuth.verifyIdToken(token);
-    const uid = decoded.uid;
+
+    // Verify token + get user profile via meetings service
+    let uid: string;
+    let gmailMappings: Record<string, { integrationBrandId: string }> | undefined;
+    try {
+      const profile = await getProfile(token);
+      uid = profile.uid;
+      gmailMappings = profile.gmailMappings as typeof gmailMappings;
+    } catch {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     const body = await req.json();
     const { signatureHtml, brandId } = body as {
@@ -44,12 +52,6 @@ export async function POST(req: NextRequest) {
     // Find connected Gmail — check gmailMappings first, then search brands
     let gmailBrandId: string | undefined;
     let gmailEmail: string | undefined;
-
-    const userDoc = await adminDb.collection("users").doc(uid).get();
-    const userData = userDoc.data();
-    const gmailMappings = userData?.gmailMappings as
-      | Record<string, { integrationBrandId: string }>
-      | undefined;
 
     if (gmailMappings?.[brandId]?.integrationBrandId) {
       gmailBrandId = gmailMappings[brandId].integrationBrandId;
@@ -74,15 +76,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // If we didn't get email from findConnectedGmail, look it up
+    // If we didn't get email from findConnectedGmail, look it up via CRM API
     if (!gmailEmail) {
-      const integSnap = await adminDb
-        .collection("crm")
-        .doc(gmailBrandId)
-        .collection("integrations")
-        .doc("gmail")
-        .get();
-      gmailEmail = integSnap.data()?.email;
+      try {
+        const status = await getGmailStatus(uid, gmailBrandId);
+        gmailEmail = status.email;
+      } catch {
+        // ignore lookup failure
+      }
     }
 
     if (!gmailEmail) {

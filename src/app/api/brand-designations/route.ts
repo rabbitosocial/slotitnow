@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { adminAuth, adminDb } from "@/lib/firebase-admin";
+import { getProfile, updateProfile } from "@/lib/meetings-api";
 
 /** GET — returns the user's brand designations map */
 export async function GET(req: NextRequest) {
@@ -7,12 +7,9 @@ export async function GET(req: NextRequest) {
     const token = req.headers.get("authorization")?.replace("Bearer ", "");
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const decoded = await adminAuth.verifyIdToken(token);
-    const snap = await adminDb.collection("users").doc(decoded.uid).get();
-    const data = snap.data();
-
+    const profile = await getProfile(token);
     return NextResponse.json({
-      designations: data?.brandDesignations || {},
+      designations: profile.brandDesignations || {},
     });
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -25,7 +22,6 @@ export async function PUT(req: NextRequest) {
     const token = req.headers.get("authorization")?.replace("Bearer ", "");
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const decoded = await adminAuth.verifyIdToken(token);
     const body = (await req.json()) as { designations?: Record<string, string> };
     const designations = body.designations || {};
 
@@ -39,9 +35,7 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    await adminDb.collection("users").doc(decoded.uid).update({
-      brandDesignations: designations,
-    });
+    await updateProfile(token, { brandDesignations: designations });
 
     return NextResponse.json({ designations });
   } catch {

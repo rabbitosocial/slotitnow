@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 import { connection } from "next/server";
-import { adminDb } from "@/lib/firebase-admin";
+import { getPublicData } from "@/lib/meetings-api";
 
 export const alt = "Book a time. See open slots and schedule instantly on SlotIt";
 export const size = { width: 1200, height: 630 };
@@ -68,48 +68,20 @@ export default async function OgImage({
 }: {
   params: Promise<{ username: string }>;
 }) {
-  await connection(); // opt into dynamic rendering — Firestore Admin uses crypto.randomBytes
+  await connection(); // opt into dynamic rendering
   const { username } = await params;
 
-  // Look up user in Firestore (server-side via admin SDK)
   let displayName = username;
   let bio = "";
   let initials = "?";
 
   try {
     const slug = username.toLowerCase();
-
-    // Try username
-    let snap = await adminDb
-      .collection("users")
-      .where("username", "==", slug)
-      .limit(1)
-      .get();
-
-    // Try brands
-    if (snap.empty) {
-      snap = await adminDb
-        .collection("users")
-        .where("brands", "array-contains", slug)
-        .limit(1)
-        .get();
-    }
-
-    // Try brandId
-    if (snap.empty) {
-      snap = await adminDb
-        .collection("users")
-        .where("brandId", "==", slug)
-        .limit(1)
-        .get();
-    }
-
-    if (!snap.empty) {
-      const data = snap.docs[0].data();
-      displayName = data.displayName || username;
-      bio = data.bio || "";
-      initials = getInitials(displayName);
-    }
+    const data = await getPublicData({ slug });
+    const profile = data.profile;
+    displayName = (profile.displayName as string) || username;
+    bio = (profile.bio as string) || "";
+    initials = getInitials(displayName);
   } catch {
     // Fall back to username
   }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStripe } from "@/lib/stripe-server";
-import { adminDb } from "@/lib/firebase-admin";
 import { STRIPE_PRODUCTS } from "@/lib/stripe";
+import { updateUserInternal } from "@/lib/meetings-api";
 import type Stripe from "stripe";
 
 const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET;
@@ -18,29 +18,19 @@ async function updateUserPlan(
   stripeCustomerId: string,
   stripeSubscriptionId: string
 ) {
-  const userRef = adminDb.collection("users").doc(uid);
-  await userRef.set(
-    {
-      plan,
-      stripeCustomerId,
-      stripeSubscriptionId,
-      updatedAt: new Date().toISOString(),
-    },
-    { merge: true }
-  );
+  await updateUserInternal(uid, {
+    plan,
+    stripeCustomerId,
+    stripeSubscriptionId,
+  });
   console.log(`[Stripe Webhook] Updated user ${uid} → plan: ${plan}`);
 }
 
 async function downgradeToFree(uid: string) {
-  const userRef = adminDb.collection("users").doc(uid);
-  await userRef.set(
-    {
-      plan: "free",
-      stripeSubscriptionId: null,
-      updatedAt: new Date().toISOString(),
-    },
-    { merge: true }
-  );
+  await updateUserInternal(uid, {
+    plan: "free",
+    stripeSubscriptionId: null,
+  });
   console.log(`[Stripe Webhook] Downgraded user ${uid} → free`);
 }
 

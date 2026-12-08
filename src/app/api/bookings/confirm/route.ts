@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebase-admin";
+import { getBooking, getPublicData, updateBooking } from "@/lib/meetings-api";
 import {
   findConnectedCalendar,
   findConnectedGmail,
@@ -16,53 +16,43 @@ import { format } from "date-fns";
 /**
  * POST /api/bookings/confirm
  *
- * After a public booking is created in Firestore, the client calls this
- * endpoint to:
+ * After a public booking is created, the client calls this endpoint to:
  *   1. Create a Google Calendar event with a Meet link on the host's calendar
  *   2. Send confirmation email to guest + notification to host via Gmail
  *   3. Update the booking doc with meetLink + googleEventId
  *
- * Integrations may live under ANY of the host's brands (not just the
- * booking's brandId). We search all brands to find connected Calendar & Gmail.
- *
- * Body: { bookingId: string }
+ * Body: { bookingId: string, cancelToken: string }
  */
 export async function POST(req: NextRequest) {
   try {
-    const { bookingId } = (await req.json()) as { bookingId?: string };
-    if (!bookingId) {
-      return NextResponse.json({ error: "Missing bookingId" }, { status: 400 });
+    const { bookingId, cancelToken } = (await req.json()) as {
+      bookingId?: string;
+      cancelToken?: string;
+    };
+    if (!bookingId || !cancelToken) {
+      return NextResponse.json({ error: "Missing bookingId or cancelToken" }, { status: 400 });
     }
 
-    // 1. Read the booking
-    const bookingRef = adminDb.collection("bookings").doc(bookingId);
-    const bookingSnap = await bookingRef.get();
-    if (!bookingSnap.exists) {
-      return NextResponse.json({ error: "Booking not found" }, { status: 404 });
-    }
-    const booking = bookingSnap.data()!;
+    // 1. Read the booking via meetings API
+    const booking = await getBooking(bookingId, cancelToken);
 
-    // 2. Read the host profile
-    const hostRef = adminDb.collection("users").doc(booking.hostUid);
-    const hostSnap = await hostRef.get();
-    if (!hostSnap.exists) {
-      return NextResponse.json({ error: "Host not found" }, { status: 404 });
-    }
-    const host = hostSnap.data()!;
-    const hostUid = booking.hostUid as string;
-    const bookingBrandId = booking.brandId || host.brandId;
+    // 2. Read the host profile + event types via meetings public API
+    const publicData = await getPublicData({ uid: booking.hostUid });
+    const host = publicData.profile;
+    const hostUid = booking.hostUid;
+    const bookingBrandId = booking.brandId || host.brandId || "";
 
-    // 3. Read the event type for meeting details
-    const etRef = adminDb.collection("users").doc(hostUid).collection("eventTypes").doc(booking.eventTypeId);
-    const etSnap = await etRef.get();
-    const eventType = etSnap.exists ? etSnap.data()! : null;
+    // 3. Find the event type from the public data
+    const eventType = publicData.eventTypes.find(
+      (et) => et.id === booking.eventTypeId,
+    );
     const meetingName = eventType
-      ? (eventType.name || eventType.title || "Meeting")
+      ? (((eventType.name || eventType.title) as string) || "Meeting")
           .replace(/^\d+[\s-]*(minute|min(ute)?s?)[\s-]*/i, "")
           .trim() || "Meeting"
       : "Meeting";
-    const locationStr = eventType?.location || "google_meet";
-    const duration = eventType?.duration || 30;
+    const locationStr = (eventType?.location as string) || "google_meet";
+    const duration = (eventType?.duration as number) || 30;
 
     const locationLabel =
       locationStr === "google_meet"
@@ -73,19 +63,16 @@ export async function POST(req: NextRequest) {
             ? "In Person"
             : (eventType?.customLocation as string) || "Video";
 
-    const hostName = host.displayName || "Host";
+    const hostName = (host.displayName as string) || "Host";
     const hostFirstName = hostName.split(" ")[0];
-    const hostTz = host.timezone || "America/Toronto";
+    const hostTz = (host.timezone as string) || "America/Toronto";
     const guestTz = booking.guestTimezone || "America/Toronto";
 
-    const startTime = booking.startTime.toDate() as Date;
-    const endTime = booking.endTime.toDate() as Date;
+    const startTime = new Date(booking.startTime);
+    const endTime = new Date(booking.endTime);
 
-    // Cancel/update URL using the booking's cancelToken
-    const cancelToken = booking.cancelToken as string | undefined;
-    const manageUrl = cancelToken
-      ? `https://slotitnow.com/booking/${bookingId}?token=${cancelToken}`
-      : undefined;
+    // Cancel/update URL
+    const manageUrl = `https://slotitnow.com/booking/${bookingId}?token=${cancelToken}`;
 
     let meetLink: string | null = null;
     let googleEventId: string | null = null;
@@ -97,16 +84,11 @@ export async function POST(req: NextRequest) {
     let calCalendarId: string | null = null;
 
     // ─── 4. GOOGLE CALENDAR ───────────────────────────────────────
-    // Check for an explicit brand → calendar mapping first, then fall back
     try {
-      // Look up explicit brand → calendar mapping from user settings
-      const calendarMappings = host.calendarMappings as
-        | Record<string, { integrationBrandId: string; accountKey: string; calendarId: string }>
-        | undefined;
+      const calendarMappings = host.calendarMappings;
       const mapping = calendarMappings?.[bookingBrandId];
 
       if (mapping) {
-        // Use the explicit mapping
         console.log(
           `[Calendar] Using explicit mapping for brand=${bookingBrandId}: integration=${mapping.integrationBrandId} account=${mapping.accountKey} calendar=${mapping.calendarId}`,
         );
@@ -114,14 +96,12 @@ export async function POST(req: NextRequest) {
         calAccountKey = mapping.accountKey;
         calCalendarId = mapping.calendarId;
       } else {
-        // Fall back to searching all brands for any connected calendar
         const calResult = await findConnectedCalendar(hostUid, bookingBrandId);
 
         if (calResult) {
           const { brandId: calBrand, status: calStatus } = calResult;
           calendarBrandId = calBrand;
 
-          // Find a writable primary calendar
           let targetAccount: string | null = null;
           let targetCalendar: string | null = null;
 
@@ -164,16 +144,16 @@ export async function POST(req: NextRequest) {
             endTime: endTime.toISOString(),
             timezone: hostTz,
             description,
-            guestName: booking.guestName as string,
-            guestEmail: booking.guestEmail as string,
+            guestName: booking.guestName,
+            guestEmail: booking.guestEmail,
             hostName,
             hostEmail: host.email as string,
-            eventTypeName: eventType?.name || eventType?.title || undefined,
+            eventTypeName: (eventType?.name || eventType?.title) as string | undefined,
             calendar: {
               accountKey: calAccountKey,
               calendarId: calCalendarId,
               addMeet: locationStr === "google_meet",
-              attendees: [booking.guestEmail as string],
+              attendees: [booking.guestEmail],
               notifyAttendees: true,
             },
           });
@@ -193,7 +173,6 @@ export async function POST(req: NextRequest) {
     const tzCity = guestTz.split("/").pop()?.replace(/_/g, " ") || guestTz;
     const isNowMode = booking.isNowMode === true;
 
-    // Load custom email template settings (if any)
     const emailTemplates = (host.emailTemplates as Record<string, unknown>) || {};
     const customTemplateSettings = Object.keys(emailTemplates).length > 0
       ? {
@@ -209,8 +188,8 @@ export async function POST(req: NextRequest) {
       : undefined;
 
     const emailData = {
-      guestName: booking.guestName as string,
-      guestEmail: booking.guestEmail as string,
+      guestName: booking.guestName,
+      guestEmail: booking.guestEmail,
       hostName,
       hostFirstName,
       meetingName,
@@ -221,17 +200,14 @@ export async function POST(req: NextRequest) {
       tzCity,
       meetLink: meetLink || undefined,
       location: locationLabel,
-      notes: (booking.notes as string) || undefined,
+      notes: booking.notes || undefined,
       bookingUrl: `slotitnow.com/${bookingBrandId || ""}`,
       manageUrl,
       custom: customTemplateSettings,
     };
 
-    // Check for explicit brand → Gmail mapping first, then fall back
     try {
-      const gmailMappings = host.gmailMappings as
-        | Record<string, { integrationBrandId: string; accountKey?: string }>
-        | undefined;
+      const gmailMappings = host.gmailMappings;
       const gmailMapping = gmailMappings?.[bookingBrandId];
 
       let gmailBrand: string | null = null;
@@ -242,7 +218,6 @@ export async function POST(req: NextRequest) {
         );
         gmailBrand = gmailMapping.integrationBrandId;
       } else {
-        // Fall back to searching all brands for any connected Gmail
         const gmailResult = await findConnectedGmail(hostUid, bookingBrandId);
         if (gmailResult) {
           gmailBrand = gmailResult.brandId;
@@ -252,20 +227,18 @@ export async function POST(req: NextRequest) {
       if (gmailBrand) {
         console.log(`[Gmail] Sending emails via brand=${gmailBrand}`);
 
-        // Send confirmation to guest
         const guestEmail = isNowMode
           ? nowModeGuestEmail(emailData)
           : guestConfirmationEmail(emailData);
 
         await sendGmail(hostUid, {
           brandId: gmailBrand,
-          to: booking.guestEmail as string,
+          to: booking.guestEmail,
           subject: guestEmail.subject,
           html: guestEmail.html,
           replyTo: host.email as string,
         });
 
-        // Send notification to host
         const hostEmail = hostNotificationEmail(emailData);
         await sendGmail(hostUid, {
           brandId: gmailBrand,
@@ -283,13 +256,16 @@ export async function POST(req: NextRequest) {
       console.error("Email integration error:", err);
     }
 
-    // ─── 6. UPDATE BOOKING ────────────────────────────────────────
-    const updateData: Record<string, unknown> = {};
+    // ─── 6. UPDATE BOOKING via meetings API ───────────────────────
+    const updateData: Record<string, unknown> = {
+      bookingId,
+      cancelToken,
+    };
     if (googleEventId) updateData.googleEventId = googleEventId;
     if (meetLink) updateData.meetLink = meetLink;
     if (calendarCreated) {
       updateData.calendarSynced = true;
-      updateData.calendarSyncedAt = new Date();
+      updateData.calendarSyncedAt = new Date().toISOString();
       if (calendarBrandId) updateData.calendarBrandId = calendarBrandId;
       if (calAccountKey) updateData.calendarAccountKey = calAccountKey;
       if (calCalendarId) updateData.calendarId = calCalendarId;
@@ -297,11 +273,12 @@ export async function POST(req: NextRequest) {
     }
     if (emailSent) {
       updateData.emailSent = true;
-      updateData.emailSentAt = new Date();
+      updateData.emailSentAt = new Date().toISOString();
     }
 
-    if (Object.keys(updateData).length > 0) {
-      await bookingRef.update(updateData);
+    // Only call update if we have something beyond bookingId+cancelToken
+    if (Object.keys(updateData).length > 2) {
+      await updateBooking(updateData);
     }
 
     return NextResponse.json({

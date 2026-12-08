@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { adminDb } from "@/lib/firebase-admin";
+import { getPublicData } from "@/lib/meetings-api";
 
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ username: string }>;
 }): Promise<Metadata> {
-  await connection(); // opt into dynamic rendering — Firestore Admin uses crypto.randomBytes
+  await connection(); // opt into dynamic rendering
   const { username } = await params;
   const slug = username.toLowerCase();
 
@@ -15,56 +15,30 @@ export async function generateMetadata({
   let bio = "";
 
   try {
-    let snap = await adminDb
-      .collection("users")
-      .where("username", "==", slug)
-      .limit(1)
-      .get();
+    const data = await getPublicData({ slug });
+    const profile = data.profile;
+    displayName = (profile.displayName as string) || username;
+    bio = (profile.bio as string) || "";
 
-    if (snap.empty) {
-      snap = await adminDb
-        .collection("users")
-        .where("brands", "array-contains", slug)
-        .limit(1)
-        .get();
-    }
-
-    if (snap.empty) {
-      snap = await adminDb
-        .collection("users")
-        .where("brandId", "==", slug)
-        .limit(1)
-        .get();
-    }
-
-    if (!snap.empty) {
-      const data = snap.docs[0].data();
-      displayName = data.displayName || username;
-      bio = data.bio || "";
-
-      // Always try fetching brand data for the slug (covers username-as-brand, brands array, and brandId matches)
-      const resolvedBrand = data.brandId || slug;
-      try {
-        const brandRes = await fetch(`https://brand-687531867017.northamerica-northeast1.run.app?brandId=${encodeURIComponent(resolvedBrand)}`);
-        if (brandRes.ok) {
-          const brandData = (await brandRes.json()) as { name?: string; slogan?: string; signatureName?: string; signatureTitle?: string };
-          // Use signatureName from brand as the person's display name
-          if (brandData.signatureName) {
-            displayName = brandData.signatureName;
-          }
-          // Append brand name if different from displayName
-          if (brandData.name && brandData.name !== displayName && brandData.name !== resolvedBrand) {
-            displayName = `${displayName} — ${brandData.name}`;
-          }
-          // Use signatureTitle or slogan as bio fallback
-          if (brandData.signatureTitle && !bio) {
-            bio = brandData.name ? `${brandData.signatureTitle}, ${brandData.name}` : brandData.signatureTitle;
-          } else if (brandData.slogan && !bio) {
-            bio = brandData.slogan;
-          }
+    // Always try fetching brand data for the slug
+    const resolvedBrand = profile.brandId || slug;
+    try {
+      const brandRes = await fetch(`https://brand-687531867017.northamerica-northeast1.run.app?brandId=${encodeURIComponent(resolvedBrand)}`);
+      if (brandRes.ok) {
+        const brandData = (await brandRes.json()) as { name?: string; slogan?: string; signatureName?: string; signatureTitle?: string };
+        if (brandData.signatureName) {
+          displayName = brandData.signatureName;
         }
-      } catch { /* non-critical */ }
-    }
+        if (brandData.name && brandData.name !== displayName && brandData.name !== resolvedBrand) {
+          displayName = `${displayName} — ${brandData.name}`;
+        }
+        if (brandData.signatureTitle && !bio) {
+          bio = brandData.name ? `${brandData.signatureTitle}, ${brandData.name}` : brandData.signatureTitle;
+        } else if (brandData.slogan && !bio) {
+          bio = brandData.slogan;
+        }
+      }
+    } catch { /* non-critical */ }
   } catch {
     // fall back to username
   }

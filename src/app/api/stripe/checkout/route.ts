@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStripe } from "@/lib/stripe-server";
 import { STRIPE_PRODUCTS } from "@/lib/stripe";
-import { adminAuth } from "@/lib/firebase-admin";
+import { getProfile } from "@/lib/meetings-api";
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,13 +10,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    // Verify the Firebase token to get uid
+    // Verify via meetings service — returns profile with uid + email
     let uid: string;
     let email: string;
     try {
-      const decoded = await adminAuth.verifyIdToken(auth);
-      uid = decoded.uid;
-      email = decoded.email || "";
+      const profile = await getProfile(auth);
+      uid = profile.uid;
+      email = profile.email || "";
     } catch {
       return NextResponse.json({ message: "Invalid token" }, { status: 401 });
     }

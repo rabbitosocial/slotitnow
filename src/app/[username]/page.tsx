@@ -564,6 +564,7 @@ function Inner() {
         }),
       });
       if (!bookingRes.ok) throw new Error("Booking failed");
+      const bookingResult = await bookingRes.json() as { id: string; cancelToken: string };
 
       setStep("booked");
       window.history.pushState({}, "", `/${username}?booked=1`);
@@ -572,7 +573,7 @@ function Inner() {
       fetch("/api/bookings/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bookingId: id }),
+        body: JSON.stringify({ bookingId: id, cancelToken: bookingResult.cancelToken }),
       })
         .then((r) => r.json())
         .then((res: { meetLink?: string }) => {

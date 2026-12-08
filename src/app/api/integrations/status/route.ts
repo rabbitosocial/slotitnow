@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
-import { adminAuth } from "@/lib/firebase-admin";
+import { getProfile } from "@/lib/meetings-api";
 import {
   getCalendarStatus,
   getGmailStatus,
@@ -10,22 +10,25 @@ import {
  * GET /api/integrations/status?brandId=xxx
  *
  * Returns the connection status of Google Calendar and Gmail for the
- * authenticated user's brand. Used by the Settings page to show
- * "Connected" / "Not connected" status.
- *
- * Requires Firebase ID token in Authorization header.
+ * authenticated user's brand. Uses meetings service for auth verification.
  */
 export async function GET(req: NextRequest) {
   await connection();
   try {
-    // Verify auth
     const authHeader = req.headers.get("authorization");
     if (!authHeader?.startsWith("Bearer ")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     const token = authHeader.slice(7);
-    const decoded = await adminAuth.verifyIdToken(token);
-    const uid = decoded.uid;
+
+    // Verify token + get uid via meetings service
+    let uid: string;
+    try {
+      const profile = await getProfile(token);
+      uid = profile.uid;
+    } catch {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     const brandId = req.nextUrl.searchParams.get("brandId");
     if (!brandId) {

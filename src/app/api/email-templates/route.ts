@@ -1,47 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connection } from "next/server";
-import { adminAuth, adminDb } from "@/lib/firebase-admin";
+import { getProfile, updateProfile } from "@/lib/meetings-api";
 
 /**
  * Email template customization API.
- *
- * Stored in Firestore: users/{uid}.emailTemplates
- *
- * Shape:
- *   {
- *     confirmationSubject?: string;   // e.g. "Confirmed: {{meetingName}} with {{hostName}} — {{date}}"
- *     hostNotificationSubject?: string;
- *     greeting?: string;              // e.g. "You're booked" / "Meeting confirmed"
- *     hostGreeting?: string;          // e.g. "New booking"
- *     accentColor?: string;           // hex e.g. "#B47A26"
- *     bgColor?: string;              // hex e.g. "#FFF7E6"
- *     footerText?: string;           // custom footer line
- *     showRabbitoBranding?: boolean;  // default true
- *   }
+ * Now accessed via meetings service GET/PUT /profile.
  *
  * GET  /api/email-templates → returns current templates
  * PUT  /api/email-templates → saves template overrides
  */
 
-async function verifyAuth(req: NextRequest): Promise<string> {
+function getBearerToken(req: NextRequest): string | null {
   const authHeader = req.headers.get("authorization");
-  if (!authHeader?.startsWith("Bearer ")) {
-    throw new Error("Unauthorized");
-  }
-  const token = authHeader.slice(7);
-  const decoded = await adminAuth.verifyIdToken(token);
-  return decoded.uid;
+  if (!authHeader?.startsWith("Bearer ")) return null;
+  return authHeader.slice(7);
 }
 
 export async function GET(req: NextRequest) {
   await connection();
   try {
-    const uid = await verifyAuth(req);
-    const userDoc = await adminDb.collection("users").doc(uid).get();
-    const templates = userDoc.data()?.emailTemplates || {};
+    const token = getBearerToken(req);
+    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const profile = await getProfile(token);
+    const templates = profile.emailTemplates || {};
     return NextResponse.json({ templates });
   } catch (err) {
-    if ((err as Error).message === "Unauthorized") {
+    if ((err as Error).message?.includes("401")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     console.error("Email templates GET error:", err);
@@ -52,7 +37,9 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   await connection();
   try {
-    const uid = await verifyAuth(req);
+    const token = getBearerToken(req);
+    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
     const body = (await req.json()) as Record<string, unknown>;
 
     // Validate — only allow known fields
@@ -74,15 +61,14 @@ export async function PUT(req: NextRequest) {
       }
     }
 
-    const userRef = adminDb.collection("users").doc(uid);
-    await userRef.set({ emailTemplates: templates }, { merge: true });
+    await updateProfile(token, { emailTemplates: templates });
 
     // Return updated templates
-    const userDoc = await userRef.get();
-    const saved = userDoc.data()?.emailTemplates || {};
+    const updated = await getProfile(token);
+    const saved = updated.emailTemplates || {};
     return NextResponse.json({ templates: saved });
   } catch (err) {
-    if ((err as Error).message === "Unauthorized") {
+    if ((err as Error).message?.includes("401")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
     console.error("Email templates PUT error:", err);
