@@ -52,6 +52,7 @@ import {
   disconnectGoogleCalendarAccount,
   setGoogleCalendarEnabled,
   refreshGoogleCalendarCalendars,
+  syncGoogleCalendar,
 } from "@/lib/api/google-calendar";
 
 // Gmail actions
@@ -280,6 +281,25 @@ export default function AppDetailClient({
     }
   }
 
+  // ── Sync calendar events into CRM ──
+  async function handleSyncCalendar(account: CalendarAccountWithBrand) {
+    setRefreshingKey(account.accountKey);
+    try {
+      await syncGoogleCalendar({
+        brandId: account.brandId,
+        accountKey: account.accountKey,
+      });
+      refetchAll();
+      toast.success("Calendar synced");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to sync",
+      );
+    } finally {
+      setRefreshingKey(null);
+    }
+  }
+
   // ── Toggle individual calendar ──
   async function handleToggleCalendar(
     account: CalendarAccountWithBrand,
@@ -383,16 +403,18 @@ export default function AppDetailClient({
                         {totalCount !== 1 ? "s" : ""} on
                       </p>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
-                        onClick={() => handleRefreshCalendars(account)}
+                        onClick={() => handleSyncCalendar(account)}
                         disabled={isRefreshing}
-                        title="Refresh calendars"
-                        className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition disabled:opacity-50"
+                        className="flex items-center gap-1.5 text-xs font-medium border border-border rounded-lg px-3 py-1.5 hover:bg-muted transition disabled:opacity-50"
                       >
-                        <RefreshCw
-                          className={`w-4 h-4 ${isRefreshing ? "animate-spin" : ""}`}
-                        />
+                        {isRefreshing ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        )}
+                        Sync with Calendars
                       </button>
                       <button
                         onClick={() => handleDisconnectAccount(account)}
