@@ -36,6 +36,7 @@ import type { Booking } from "@/lib/types";
 import {
   getGoogleCalendarAuthUrl,
   getGoogleCalendarStatus,
+  refreshGoogleCalendarCalendars,
   syncGoogleCalendar,
 } from "@/lib/api/google-calendar";
 import { listMeetings, type Meeting } from "@/lib/api/meetings";
@@ -83,6 +84,7 @@ export default function CalendarPage() {
   );
   const [connectingCalendar, setConnectingCalendar] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Calendar legend filter — hidden calendar keys
   const [hiddenCalendars, setHiddenCalendars] = useState<Set<string>>(
@@ -459,6 +461,26 @@ export default function CalendarPage() {
     }
   }
 
+  // Refresh calendar lists from Google (discover new / removed calendars)
+  async function handleRefreshCalendars() {
+    setRefreshing(true);
+    try {
+      for (const brandId of brandIds) {
+        const status = await getGoogleCalendarStatus(brandId);
+        if (!status.accounts) continue;
+        for (const acc of status.accounts) {
+          await refreshGoogleCalendarCalendars({ brandId, accountKey: acc.accountKey }).catch(() => null);
+        }
+      }
+      await queryClient.invalidateQueries({ queryKey: ["meetings", "calendar"] });
+      toast.success("Calendar lists refreshed");
+    } catch {
+      toast.error("Failed to refresh calendar lists");
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
   // Sync all connected Google Calendars
   async function handleSyncCalendars() {
     setSyncing(true);
@@ -625,6 +647,20 @@ export default function CalendarPage() {
           <h2 className="text-2xl font-bold">Calendar</h2>
         </div>
         <div className="flex gap-3 items-center flex-wrap">
+          {/* Refresh Calendar Lists */}
+          <button
+            onClick={() => void handleRefreshCalendars()}
+            disabled={refreshing}
+            title="Refresh calendar lists from Google"
+            className="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg border border-border hover:bg-muted transition disabled:opacity-50"
+          >
+            {refreshing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            Refresh
+          </button>
           {/* Sync Calendars */}
           <button
             onClick={() => void handleSyncCalendars()}
