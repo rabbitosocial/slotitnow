@@ -23,6 +23,7 @@ import {
   Clock,
   MousePointerClick,
   AlignLeft,
+  ChevronDown,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -483,7 +484,7 @@ function generateButtonHtml(f: SignatureProfile, t: SignatureToggles): string {
 // Toggle Switch component
 // ---------------------------------------------------------------------------
 
-function Toggle({
+function Checkbox({
   label,
   checked,
   onChange,
@@ -493,21 +494,14 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex items-center gap-2 cursor-pointer select-none">
-      <button
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-          checked ? "bg-primary" : "bg-muted-foreground/25"
+    <label className="flex items-center gap-2 cursor-pointer select-none" onClick={() => onChange(!checked)}>
+      <span
+        className={`flex items-center justify-center w-5 h-5 rounded transition-colors ${
+          checked ? "bg-emerald-600 text-white" : "border-2 border-muted-foreground/40"
         }`}
       >
-        <span
-          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
-            checked ? "translate-x-4.5" : "translate-x-0.5"
-          }`}
-        />
-      </button>
+        {checked && <Check className="w-3.5 h-3.5" />}
+      </span>
       <span className="text-sm text-foreground">{label}</span>
     </label>
   );
@@ -580,6 +574,9 @@ export default function EmailSignature() {
 
   // Gmail upload state
   const [uploading, setUploading] = useState(false);
+
+  // Brand dropdown
+  const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
 
   // Brand IDs from profile
   const brandIds = useMemo(() => {
@@ -899,15 +896,22 @@ export default function EmailSignature() {
 
   if (!user) return null;
 
+  const selectedBrand = brands.find((b) => b.slug === selectedSlug) || brands[0];
+
   return (
     <div className="bg-card border border-border rounded-xl p-6">
       {/* Header */}
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Mail className="w-5 h-5 text-primary" />
-          <h3 className="text-lg font-semibold">Email Signature</h3>
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-600/20 flex items-center justify-center">
+            <Mail className="w-5 h-5 text-emerald-500" />
+          </div>
+          <div>
+            <h3 className="text-lg font-bold">Email signature</h3>
+            <p className="text-sm text-muted-foreground">Every email you send becomes a way to book you.</p>
+          </div>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           {sigProfile && !loading && (
             <button
               onClick={handleEditToggle}
@@ -927,30 +931,22 @@ export default function EmailSignature() {
           >
             <RefreshCw className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
           </button>
+          <button
+            onClick={copyHtmlSource}
+            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-full border border-border text-foreground hover:bg-muted transition"
+          >
+            {copied === "html" ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Code className="w-3.5 h-3.5" />}
+            Copy HTML
+          </button>
+          <button
+            onClick={copyRichSignature}
+            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-full border border-border text-foreground hover:bg-muted transition"
+          >
+            {copied === "rich" ? <Check className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+            Copy signature
+          </button>
         </div>
       </div>
-
-      {/* Brand pills */}
-      {brands.length > 1 && (
-        <div className="flex flex-wrap gap-2 mb-3">
-          {brands.map((brand) => (
-            <button
-              key={brand.slug}
-              onClick={() => setSelectedSlug(brand.slug)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium transition border ${
-                selectedSlug === brand.slug
-                  ? "bg-primary/10 border-primary text-primary"
-                  : "bg-background border-border text-muted-foreground hover:border-primary/50 hover:text-foreground"
-              }`}
-            >
-              {brand.logo && (
-                <img src={brand.logo} alt="" className="w-4 h-4 rounded-sm object-contain" />
-              )}
-              {brand.displayName}
-            </button>
-          ))}
-        </div>
-      )}
 
       {loading ? (
         <div className="flex items-center justify-center py-8">
@@ -958,53 +954,95 @@ export default function EmailSignature() {
         </div>
       ) : sigProfile ? (
         <div>
-          {/* Style selector */}
-          <div className="mb-4">
-            <span className="text-xs text-muted-foreground mb-2 block">Style</span>
-            <div className="flex w-full gap-1 p-1.5 bg-muted rounded-xl">
-              {STYLE_OPTIONS.map((opt) => (
+          {/* Brand + Style two-column row */}
+          <div className="grid grid-cols-2 gap-6 mb-2">
+            {/* Brand selector */}
+            <div>
+              <span className="text-sm font-medium text-muted-foreground mb-2 block">Brand</span>
+              <div className="relative">
                 <button
-                  key={opt.value}
-                  onClick={() => setStyle(opt.value)}
-                  className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                    style === opt.value
-                      ? "bg-amber-600 text-white shadow"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+                  onClick={() => brands.length > 1 && setBrandDropdownOpen(!brandDropdownOpen)}
+                  className="flex items-center w-full gap-3 px-3 py-2.5 rounded-xl border border-border bg-background hover:bg-muted/50 transition"
                 >
-                  {opt.label}
+                  {selectedBrand?.logo && (
+                    <img src={selectedBrand.logo} alt="" className="w-8 h-8 rounded-lg object-contain bg-muted" />
+                  )}
+                  <div className="flex-1 text-left min-w-0">
+                    <div className="text-sm font-semibold truncate">{selectedBrand?.displayName || selectedSlug}</div>
+                    <div className="text-xs text-muted-foreground truncate">
+                      slotitnow.com/{selectedSlug}
+                    </div>
+                  </div>
+                  {brands.length > 1 && (
+                    <>
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">{brands.length} brands</span>
+                      <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${brandDropdownOpen ? "rotate-180" : ""}`} />
+                    </>
+                  )}
                 </button>
-              ))}
+                {brandDropdownOpen && brands.length > 1 && (
+                  <div className="absolute top-full left-0 right-0 mt-1 bg-popover border border-border rounded-xl shadow-lg z-10 py-1 max-h-60 overflow-auto">
+                    {brands.map((brand) => (
+                      <button
+                        key={brand.slug}
+                        onClick={() => {
+                          setSelectedSlug(brand.slug);
+                          setBrandDropdownOpen(false);
+                        }}
+                        className={`flex items-center gap-3 w-full px-3 py-2 text-left hover:bg-muted transition ${
+                          brand.slug === selectedSlug ? "bg-muted" : ""
+                        }`}
+                      >
+                        {brand.logo && (
+                          <img src={brand.logo} alt="" className="w-6 h-6 rounded-md object-contain" />
+                        )}
+                        <span className="text-sm font-medium truncate">{brand.displayName}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground mt-2">
+                Name, title and logo come from this brand.{" "}
+                <a href={`/${selectedSlug}/brand`} className="underline hover:text-foreground">Edit brand</a>
+              </p>
             </div>
-            {style === "with-times" && (
-              <p className="text-xs text-muted-foreground mt-2">Your next three open times, one click to book.</p>
-            )}
-            {style === "button" && (
-              <p className="text-xs text-muted-foreground mt-2">A single call-to-action button to book with you.</p>
-            )}
+
+            {/* Style selector */}
+            <div>
+              <span className="text-sm font-medium text-muted-foreground mb-2 block">Style</span>
+              <div className="flex w-full gap-1 p-1.5 bg-zinc-800 rounded-xl">
+                {STYLE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    onClick={() => setStyle(opt.value)}
+                    className={`flex-1 py-2.5 rounded-lg text-sm font-medium transition-all ${
+                      style === opt.value
+                        ? "bg-amber-600 text-white shadow-md"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {style === "with-times" && (
+                <p className="text-xs text-muted-foreground mt-2">Your next three open times, one click to book.</p>
+              )}
+              {style === "button" && (
+                <p className="text-xs text-muted-foreground mt-2">A single call-to-action button to book with you.</p>
+              )}
+            </div>
           </div>
 
-          {/* Toggle controls */}
-          <div className="flex flex-wrap gap-x-5 gap-y-2 mb-4">
-            <Toggle
-              label="Show logo"
-              checked={toggles.showLogo}
-              onChange={(v) => setToggles((p) => ({ ...p, showLogo: v }))}
-            />
-            <Toggle
-              label="Show booking link"
-              checked={toggles.showBookingLink}
-              onChange={(v) => setToggles((p) => ({ ...p, showBookingLink: v }))}
-            />
-            <Toggle
-              label='Show "Schedule with SlotIt"'
-              checked={toggles.showSlotIt}
-              onChange={(v) => setToggles((p) => ({ ...p, showSlotIt: v }))}
-            />
+          {/* Preview section */}
+          <div className="flex items-center justify-between mt-4 mb-2">
+            <span className="text-sm font-medium text-foreground">Preview</span>
+            <span className="text-xs text-muted-foreground">How it looks in Gmail</span>
           </div>
 
           {/* Preview card */}
-          <div className="relative bg-white rounded-lg border border-border p-4 overflow-auto group">
+          <div className="relative bg-white rounded-lg border border-amber-200/40 p-5 overflow-auto group mb-4">
             {/* Copy icons — top right */}
             <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition">
               <button
@@ -1041,41 +1079,44 @@ export default function EmailSignature() {
             <div dangerouslySetInnerHTML={{ __html: signatureHtml }} />
           </div>
 
-          {/* Action buttons */}
-          <div className="flex flex-wrap gap-2 mt-4">
-            <button
-              onClick={copyRichSignature}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md border border-border text-foreground hover:bg-muted transition"
-            >
-              {copied === "rich" ? (
-                <Check className="w-3.5 h-3.5 text-green-600" />
-              ) : (
-                <Copy className="w-3.5 h-3.5" />
-              )}
-              Copy signature
-            </button>
-            <button
-              onClick={copyHtmlSource}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md border border-border text-foreground hover:bg-muted transition"
-            >
-              {copied === "html" ? (
-                <Check className="w-3.5 h-3.5 text-green-600" />
-              ) : (
-                <Code className="w-3.5 h-3.5" />
-              )}
-              Copy HTML
-            </button>
+          {/* Checkbox controls */}
+          <div className="flex flex-wrap gap-x-6 gap-y-2 mb-6">
+            <Checkbox
+              label="Show logo"
+              checked={toggles.showLogo}
+              onChange={(v) => setToggles((p) => ({ ...p, showLogo: v }))}
+            />
+            <Checkbox
+              label="Show booking link line"
+              checked={toggles.showBookingLink}
+              onChange={(v) => setToggles((p) => ({ ...p, showBookingLink: v }))}
+            />
+            <Checkbox
+              label='Show "Schedule with SlotIt"'
+              checked={toggles.showSlotIt}
+              onChange={(v) => setToggles((p) => ({ ...p, showSlotIt: v }))}
+            />
+          </div>
+
+          {/* Add to Gmail section */}
+          <div className="flex items-center justify-between border-t border-border pt-5">
+            <div>
+              <h4 className="text-sm font-bold">Add it to Gmail in one click</h4>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                We set it as your Gmail signature. Using another email app? Copy and paste it.
+              </p>
+            </div>
             <button
               onClick={handleUploadGmail}
               disabled={uploading || !signatureHtml}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition disabled:opacity-50"
+              className="flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-full bg-amber-600 text-white hover:bg-amber-700 transition disabled:opacity-50 whitespace-nowrap"
             >
               {uploading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Upload className="w-3.5 h-3.5" />
+                <Mail className="w-4 h-4" />
               )}
-              Upload to Gmail
+              Upload signature to Gmail
             </button>
           </div>
 
