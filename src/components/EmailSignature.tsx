@@ -253,6 +253,7 @@ export default function EmailSignature() {
   const [editDraft, setEditDraft] = useState<SignatureProfile | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Only the user's linked brands — profile.brandId + profile.brands
   const brandIds = useMemo(() => {
     if (!profile) return [];
     const ids = new Set<string>();
@@ -274,7 +275,15 @@ export default function EmailSignature() {
       try {
         const cached = await loadCachedBrands(user.uid);
         if (!cancelled && cached?.brands?.length) {
-          setBrands(cached.brands);
+          // Filter cached brands to only those in brandIds — avoids stale
+          // cache showing brands the user no longer has access to.
+          const brandIdSet = new Set(brandIds);
+          const filtered = cached.brands.filter((b) => brandIdSet.has(b.slug));
+          setBrands(
+            filtered.length > 0
+              ? filtered
+              : brandIds.map((id) => ({ slug: id, displayName: id, logo: "", role: "" })),
+          );
         } else if (!cancelled) {
           setBrands(
             brandIds.map((id) => ({
@@ -383,7 +392,7 @@ export default function EmailSignature() {
           lastSynced: Date.now(),
         });
       } catch {
-        // blog fetch failed
+        // blog lookup failed
       }
 
       const bookingSlug = profile?.brandId || profile?.username || null;

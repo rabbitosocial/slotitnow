@@ -222,10 +222,26 @@ export interface UseUserBrandsReturn {
  * Only refresh() re-fetches. This is the source of truth for brand tabs.
  */
 export function useUserBrands(): UseUserBrandsReturn {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [brands, setBrands] = useState<UserBlog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Linked brand slugs from the user profile — the source of truth for
+  // which brands this user actually has access to.  The guest API's
+  // /user/blogs endpoint returns ALL blogs for admin users, so we filter
+  // against this set to show only linked brands.
+  const linkedSlugs = profile?.brands ?? [];
+  const defaultSlug = profile?.brandId;
+
+  /** Keep only blogs whose slug appears in the user's linked brands. */
+  function filterLinked(blogs: UserBlog[]): UserBlog[] {
+    if (!linkedSlugs.length && !defaultSlug) return blogs; // no profile yet — pass-through
+    const allowed = new Set(linkedSlugs);
+    if (defaultSlug) allowed.add(defaultSlug);
+    const filtered = blogs.filter((b) => allowed.has(b.slug));
+    return filtered.length > 0 ? filtered : blogs; // fall back if filter empties
+  }
 
   useEffect(() => {
     if (!user) {
@@ -236,7 +252,7 @@ export function useUserBrands(): UseUserBrandsReturn {
 
     const cached = getStoredBlogs();
     if (cached) {
-      setBrands(cached);
+      setBrands(filterLinked(cached));
       setLoading(false);
       return;
     }
@@ -248,8 +264,8 @@ export function useUserBrands(): UseUserBrandsReturn {
       try {
         const blogs = await fetchUserBlogs();
         if (cancelled) return;
-        setBrands(blogs);
-        setStoredBlogs(blogs);
+        setStoredBlogs(blogs); // cache the full list
+        setBrands(filterLinked(blogs));
       } catch (err: unknown) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : String(err));
@@ -260,21 +276,23 @@ export function useUserBrands(): UseUserBrandsReturn {
 
     load();
     return () => { cancelled = true; };
-  }, [user]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, defaultSlug, linkedSlugs.length]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const blogs = await fetchUserBlogs();
-      setBrands(blogs);
       setStoredBlogs(blogs);
+      setBrands(filterLinked(blogs));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultSlug, linkedSlugs.length]);
 
   return { brands, loading, error, refresh };
 }
