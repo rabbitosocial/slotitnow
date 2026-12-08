@@ -742,7 +742,7 @@ export default function EmailSignature() {
         saveCachedBrands(user.uid, { brands: allMetas, lastSynced: Date.now() });
       } catch { /* blog lookup failed */ }
 
-      const bookingSlug = profile?.username || null;
+      const bookingSlug = slug || profile?.username || null;
       const synced = await syncFromBrandApi(
         slug, existing, profile?.displayName || "",
         bookingSlug, blogMeta.displayName, blogMeta.role, blogMeta.logo,
