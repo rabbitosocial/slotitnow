@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const AUTH_API = "https://us-central1-rabbito.cloudfunctions.net/auth";
+const TENANT_ID = "slotit-ee6kr";
 
 export async function POST(req: NextRequest) {
   const body = await req.json();
   const path = req.nextUrl.searchParams.get("path") || "";
   const url = path ? `${AUTH_API}/${path}` : AUTH_API;
+
+  // Inject tenantId for login (root path) and password reset
+  const enrichedBody = { ...body };
+  if (!path) {
+    // Login request
+    enrichedBody.tenantId = TENANT_ID;
+  } else if (path === "user" && body.action === "forgot_password") {
+    enrichedBody.tenantId = TENANT_ID;
+  }
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -16,7 +26,7 @@ export async function POST(req: NextRequest) {
   const res = await fetch(url, {
     method: "POST",
     headers,
-    body: JSON.stringify(body),
+    body: JSON.stringify(enrichedBody),
   });
 
   const data = await res.json().catch(() => ({}));
